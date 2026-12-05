@@ -71,6 +71,9 @@ class CallContext(TypedDict, total=False):
     last_question_asked: str | None
     clarification_attempts: int
     declined_fields: list[str]
+    uncertain_fields: list[str]
+    repair_event: str | None
+    repair_target_task: str | None
     credential_warning_triggered: bool
     human_handoff_requested: bool
     escalation_reason: str | None
@@ -78,6 +81,7 @@ class CallContext(TypedDict, total=False):
     last_emi_calculation: dict[str, Any] | None
     retrieved_faq_ids: list[str]
     bank_guide_used: str | None
+    document_checklist: dict[str, Any] | None
 
 
 def _append_capped_messages(

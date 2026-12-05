@@ -136,12 +136,14 @@ class LangGraphLLMProcessor(FrameProcessor):
                 if isinstance(emi_calc, dict)
                 else None
             )
+            checklist = call_ctx.get("document_checklist")
+            checklist_id = checklist.get("policy_id") if isinstance(checklist, dict) else None
             logger.info(
                 f"[LangGraph] session={self._session_id} route={result.get('route')} "
                 f"stage={call_ctx.get('stage')} pending={call_ctx.get('pending_task')} "
-                f"extracted={extracted} emi={emi_summary} "
-                f"faqs={call_ctx.get('retrieved_faq_ids')} "
-                f"bank_guide={call_ctx.get('bank_guide_used')} "
+                f"repair={call_ctx.get('repair_event')} extracted={extracted} "
+                f"emi={emi_summary} faqs={call_ctx.get('retrieved_faq_ids')} "
+                f"checklist={checklist_id} bank_guide={call_ctx.get('bank_guide_used')} "
                 f"elapsed={elapsed:.3f}s"
             )
 

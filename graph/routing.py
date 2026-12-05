@@ -68,33 +68,54 @@ def classify_route(
     if call.get("credential_warning_triggered"):
         return "conversation", "credential_safety_refusal"
 
-    if just_declined:
-        return "qualification", "field_declined_continue"
+    repair_event = call.get("repair_event") or "none"
 
-    # If the customer just answered our question asking which bank they use
-    # during the documents/statement flow, return directly to documents so we
-    # can immediately give them bank-specific statement & passbook ways.
-    if (
-        prev_stage == "documents"
-        and prev_pending_task == "collect_bank_name"
-        and "bank_name" in extracted_fields
-    ):
-        return "documents", "bank_statement_guidance"
+    # Keep ask-why and repeat requests in the active owning stage so the node
+    # explains why or repeats with full context.
+    if repair_event in ("ask_why", "repeat_request"):
+        if prev_stage == "documents":
+            return "documents", f"repair_{repair_event}"
+        if prev_stage == "finance_explanation":
+            return "finance", f"repair_{repair_event}"
+        if prev_stage == "qualification":
+            return "qualification", f"repair_{repair_event}"
+        return "conversation", f"repair_{repair_event}"
 
-    if (
-        prev_stage == "documents"
-        and prev_pending_task == "collect_employment_type"
-        and "employment_type" in extracted_fields
+    # Handle decline or uncertainty cleanly inside the owning stage.
+    if just_declined or repair_event in ("decline", "uncertain"):
+        if prev_stage == "documents":
+            return "documents", f"documents_{repair_event}"
+        return "qualification", f"qualification_{repair_event}"
+
+    # If the customer answered our lender or bank or employment question inside
+    # the documents flow, return directly to documents to build/present guidance.
+    if prev_stage == "documents" and (
+        (prev_pending_task == "collect_bank_name" and "bank_name" in extracted_fields)
+        or (
+            prev_pending_task == "collect_preferred_lender"
+            and "preferred_lender" in extracted_fields
+        )
+        or (
+            prev_pending_task == "collect_employment_type"
+            and "employment_type" in extracted_fields
+        )
     ):
-        return "documents", "document_guidance"
+        intent_name = (
+            "bank_statement_guidance"
+            if prev_pending_task == "collect_bank_name"
+            else "document_guidance"
+        )
+        return "documents", intent_name
 
     if _DOCUMENT_INTENT_PATTERN.search(text):
         return "documents", "document_guidance"
 
     if _FINANCE_CONCEPT_PATTERN.search(text):
-        # If the customer ALSO provided vehicle price/down payment in the same turn,
-        # finance node still uses the extracted state and guides them naturally.
         return "finance", "finance_explanation"
+
+    # If customer named a preferred lender alongside a checklist/document context
+    if "preferred_lender" in extracted_fields:
+        return "documents", "document_guidance"
 
     # If the customer gave tenure or an interest rate right after a finance turn,
     # re-run the finance node so the EMI calculator updates immediately.
@@ -153,12 +174,28 @@ def route_turn_node(state: ConversationState) -> ConversationState:
         prev_pending_task=prev_pending_task,
     )
 
-    # Preserve pending task if customer interrupted with a side question
-    # (e.g., asking about EMI or documents while we were collecting a field).
+    # Track repeated clarification attempts when user stays in the same pending
+    # task without providing the field or triggering an explicit repair/interruption.
     active_pending = updated_call.get("pending_task")
     target_stage: WorkflowStage = (
         "closing" if intent == "closing" else _ROUTE_TO_STAGE[route]
     )
+
+    if (
+        prev_pending_task
+        and active_pending == prev_pending_task
+        and target_stage == prev_stage
+        and not extracted
+        and updated_call.get("repair_event") == "none"
+    ):
+        attempts = int(updated_call.get("clarification_attempts") or 0) + 1
+        updated_call["clarification_attempts"] = attempts
+        if attempts >= 2:
+            updated_call["repair_event"] = "clarification_limit_reached"
+            updated_call["repair_target_task"] = prev_pending_task
+            updated_call["pending_task"] = None
+            updated_call["clarification_attempts"] = 0
+            active_pending = None
 
     if (
         prev_pending_task

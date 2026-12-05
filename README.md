@@ -22,6 +22,11 @@ Real-time voice assistant for CARS24 that helps customers understand used-car fi
 - **Approved Finance Knowledge Base (`knowledge/`):** 25 demo finance FAQs in `knowledge/data/finance_faqs.json` (tagged `SAMPLE — needs CARS24 approval`) with governance metadata (`source`, `owner`, `effective_date`, `expiry_date`, `version`, `approval_status`, `last_reviewed_date`). Retrieval strictly filters out unapproved, future-dated, or expired entries.
 - **Bank-Specific Statement & Passbook Guidance (`services/portal_guidance.py`, `knowledge/data/bank_guides.json`):** Asks for the customer's bank when unknown, then shares bank-specific official ways (mobile app, e-passbook, net banking, branch passbook) for HDFC, ICICI, SBI, Axis, Kotak, and PNB — and uses a safe non-hallucinating fallback for unlisted banks.
 
+### Phase 4 — Customer Context, Dynamic Question Engine & Lender Document Checklists
+- **Configurable Dynamic Question Engine (`services/question_engine.py`):** Declarative `FieldRule`s with stage targeting, dependencies, approved "why needed" explanations, max clarification attempts, and graceful decline/uncertainty handling.
+- **Lender & Category-Specific Document Checklists (`services/document_checklist.py`, `knowledge/data/lender_checklists.json`):** Metadata-checked, approved sample policies across **Partner Bank A**, **Partner NBFC B**, and **HDFC Used Car Loan** for `salaried` and `self_employed` customers (varying statement periods: 3, 6, and 12 months) with live per-document status tracking (`requested` → `customer_downloading` → ready for Phase 5 upload tracking).
+- **Conversation Repair:** Handles *"Why do you need that?"*, *"Can you repeat?"*, *"I don't know yet"*, explicit refusals, and repeated unclear answers without looping.
+
 ### Project Layout
 
 ```text

@@ -277,6 +277,85 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertIn("HDFC Bank", gen.calls[-1]["node_instruction"])
         self.assertIn("passbook", gen.calls[-1]["node_instruction"].lower())
 
+    async def test_phase4_dynamic_lender_checklist_and_linked_bank_period(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-p4-checklist-1"
+
+        # Turn 1: asks for documents -> asks employment_type
+        r1 = await wf.ainvoke_turn(sid, "What documents do I need?")
+        self.assertEqual(r1["route"], "documents")
+        self.assertEqual(r1["call"]["pending_task"], "collect_employment_type")
+
+        # Turn 2: salaried -> asks preferred lender
+        r2 = await wf.ainvoke_turn(sid, "I am salaried")
+        self.assertEqual(r2["route"], "documents")
+        self.assertEqual(r2["call"]["pending_task"], "collect_preferred_lender")
+
+        # Turn 3: picks Partner NBFC B -> generates 6-month salaried checklist
+        r3 = await wf.ainvoke_turn(sid, "Partner NBFC B")
+        self.assertEqual(r3["route"], "documents")
+        checklist = r3["call"]["document_checklist"]
+        self.assertIsNotNone(checklist)
+        self.assertEqual(checklist["policy_id"], "policy-partner-nbfc-b-salaried")
+        self.assertIn("Last 6 months", gen.calls[-1]["node_instruction"])
+
+        # Turn 4: asks how to get bank statement -> asks bank name
+        r4 = await wf.ainvoke_turn(sid, "How do I get that bank statement?")
+        self.assertEqual(r4["route"], "documents")
+        self.assertEqual(r4["call"]["pending_task"], "collect_bank_name")
+
+        # Turn 5: answers ICICI -> gives ICICI steps with Partner NBFC B's 6-month period
+        # AND transitions bank_statement_6m status to customer_downloading!
+        r5 = await wf.ainvoke_turn(sid, "ICICI Bank")
+        self.assertEqual(r5["route"], "documents")
+        self.assertEqual(r5["call"]["bank_guide_used"], "bank-guide-icici")
+        directive = gen.calls[-1]["node_instruction"]
+        self.assertIn("iMobile Pay", directive)
+        self.assertIn("last 6 months", directive.lower())
+        statuses = {
+            i["doc_id"]: i["status"] for i in r5["call"]["document_checklist"]["items"]
+        }
+        self.assertEqual(statuses["bank_statement_6m"], "customer_downloading")
+
+    async def test_phase4_repair_ask_why_preserves_pending_task(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-p4-why-1"
+
+        await wf.ainvoke_turn(sid, "I want a car worth 8 lakh")
+        r2 = await wf.ainvoke_turn(sid, "Why do you need that?")
+
+        self.assertEqual(r2["route"], "qualification")
+        self.assertEqual(r2["call"]["repair_event"], "ask_why")
+        self.assertEqual(r2["call"]["pending_task"], "collect_down_payment")
+        self.assertIn("down payment determines", gen.calls[-1]["node_instruction"].lower())
+
+    async def test_phase4_repair_uncertainty_on_lender_does_not_loop(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-p4-uncertain-1"
+
+        await wf.ainvoke_turn(sid, "I am self-employed. What documents do I need?")
+        r2 = await wf.ainvoke_turn(sid, "I don't know yet")
+
+        self.assertEqual(r2["route"], "documents")
+        self.assertIn("preferred_lender", r2["call"]["uncertain_fields"])
+        self.assertIn("hasn't chosen a specific lender", gen.calls[-1]["node_instruction"].lower())
+
+    async def test_phase4_clarification_limit_stops_repeating_and_offers_human(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-p4-clarify-1"
+
+        await wf.ainvoke_turn(sid, "I want a car worth 8 lakh")
+        # 1st unclear non-answer -> clarification_attempts becomes 1
+        r2 = await wf.ainvoke_turn(sid, "hmm maybe later okay")
+        self.assertEqual(r2["call"]["clarification_attempts"], 1)
+        self.assertEqual(r2["call"]["pending_task"], "collect_down_payment")
+
+        # 2nd unclear non-answer -> hits limit, clears pending_task, offers human
+        r3 = await wf.ainvoke_turn(sid, "well let's see")
+        self.assertEqual(r3["call"]["repair_event"], "clarification_limit_reached")
+        self.assertIsNone(r3["call"]["pending_task"])
+        self.assertIn("human representative", gen.calls[-1]["node_instruction"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

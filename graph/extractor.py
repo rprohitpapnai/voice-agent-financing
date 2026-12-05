@@ -17,8 +17,10 @@ PENDING_TASK_TO_FIELD: dict[str, str] = {
     "collect_vehicle_price": "vehicle_price_inr",
     "collect_down_payment": "down_payment_inr",
     "collect_employment_type": "employment_type",
+    "collect_preferred_lender": "preferred_lender",
     "collect_bank_name": "bank_name",
     "collect_tenure": "tenure_months",
+    "collect_monthly_income": "monthly_income_inr",
 }
 
 _AMOUNT_PATTERN = re.compile(
@@ -119,9 +121,46 @@ _FRAUD_PATTERN = re.compile(
 _DECLINE_PATTERN = re.compile(
     r"\b(?:prefer\s+not\s+to|don'?t\s+want\s+to\s+(?:share|say|tell)|"
     r"rather\s+not\s+(?:share|say)|skip\s+(?:this|that)|not\s+comfortable\s+sharing|"
-    r"keep\s+it\s+private|don'?t\s+know\s+yet|not\s+sure\s+yet)\b",
+    r"keep\s+it\s+private)\b",
     re.IGNORECASE,
 )
+
+_UNCERTAIN_PATTERN = re.compile(
+    r"\b(?:i\s+don'?t\s+know|don'?t\s+know\s+yet|not\s+sure|unsure|"
+    r"haven'?t\s+decided|no\s+idea|not\s+decided)\b",
+    re.IGNORECASE,
+)
+
+_ASK_WHY_PATTERN = re.compile(
+    r"\b(?:why\s+do\s+you\s+need|why\s+are\s+you\s+asking|why\s+is\s+that\s+needed|"
+    r"what\s+do\s+you\s+need\s+that\s+for|why\s+do\s+i\s+need\s+to\s+(?:share|tell|give))\b",
+    re.IGNORECASE,
+)
+
+_REPEAT_REQUEST_PATTERN = re.compile(
+    r"\b(?:can\s+you\s+repeat|please\s+repeat|repeat\s+that|say\s+that\s+again|"
+    r"come\s+again|didn'?t\s+catch\s+that|pardon\s+me)\b",
+    re.IGNORECASE,
+)
+
+_LENDER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"\b(?:partner\s+bank\s+a|bank\s+a|lender\s+a|standard\s+bank)\b", re.IGNORECASE),
+        "Partner Bank A",
+    ),
+    (
+        re.compile(r"\b(?:partner\s+nbfc\s+b|nbfc\s+b|lender\s+b|express\s+nbfc)\b", re.IGNORECASE),
+        "Partner NBFC B",
+    ),
+    (
+        re.compile(
+            r"\b(?:hdfc\s+used\s+car|hdfc\s+(?:car\s+)?loan|hdfc\s+finance|lender\s+hdfc|"
+            r"(?:loan|financing)\s+(?:from|with)\s+hdfc)\b",
+            re.IGNORECASE,
+        ),
+        "HDFC Used Car Loan",
+    ),
+]
 
 _ZERO_DOWN_PAYMENT_PATTERN = re.compile(
     r"\b(?:no\s+down\s+payment|zero\s+down\s+payment|0\s+down\s+payment|"
@@ -334,6 +373,28 @@ def extract_turn_updates(
             extracted.append("bank_name")
             break
 
+    # 5b. Preferred lender extraction
+    lender_matched = False
+    for pattern, canonical_lender in _LENDER_PATTERNS:
+        if pattern.search(text):
+            updated_customer["preferred_lender"] = make_field(
+                canonical_lender, source="user_provided", verified=False
+            )
+            extracted.append("preferred_lender")
+            lender_matched = True
+            break
+
+    # If the agent explicitly asked for preferred lender, accept bare "HDFC"
+    if (
+        not lender_matched
+        and pending_task == "collect_preferred_lender"
+        and re.search(r"\bhdfc\b", text, re.IGNORECASE)
+    ):
+        updated_customer["preferred_lender"] = make_field(
+            "HDFC Used Car Loan", source="user_provided", verified=False
+        )
+        extracted.append("preferred_lender")
+
     # 6. Car model
     for model in _CAR_MODELS:
         if re.search(rf"\b{re.escape(model)}\b", text, re.IGNORECASE):
@@ -343,21 +404,47 @@ def extract_turn_updates(
             extracted.append("car_model")
             break
 
-    # 7. Respect customer refusal/deferral on the active pending field
+    # 7. Conversation repair & pending-task completion / refusal / uncertainty
     declined: list[str] = list(updated_call.get("declined_fields") or [])
+    uncertain: list[str] = list(updated_call.get("uncertain_fields") or [])
+    updated_call["repair_event"] = "none"
+    updated_call["repair_target_task"] = None
+
     if pending_task and pending_task in PENDING_TASK_TO_FIELD:
         pending_field = PENDING_TASK_TO_FIELD[pending_task]
         if pending_field in extracted:
-            # Pending task fulfilled!
             updated_call["pending_task"] = None
             updated_call["interrupted_from_stage"] = None
             updated_call["clarification_attempts"] = 0
+        elif _REPEAT_REQUEST_PATTERN.search(text):
+            updated_call["repair_event"] = "repeat_request"
+            updated_call["repair_target_task"] = pending_task
+        elif _ASK_WHY_PATTERN.search(text):
+            updated_call["repair_event"] = "ask_why"
+            updated_call["repair_target_task"] = pending_task
         elif _DECLINE_PATTERN.search(text):
             if pending_field not in declined:
                 declined.append(pending_field)
             updated_call["declined_fields"] = declined
             updated_call["pending_task"] = None
             updated_call["interrupted_from_stage"] = None
+            updated_call["clarification_attempts"] = 0
+            updated_call["repair_event"] = "decline"
+            updated_call["repair_target_task"] = pending_task
+        elif _UNCERTAIN_PATTERN.search(text):
+            if pending_field not in uncertain:
+                uncertain.append(pending_field)
+            updated_call["uncertain_fields"] = uncertain
+            updated_call["pending_task"] = None
+            updated_call["interrupted_from_stage"] = None
+            updated_call["clarification_attempts"] = 0
+            updated_call["repair_event"] = "uncertain"
+            updated_call["repair_target_task"] = pending_task
+    else:
+        if _REPEAT_REQUEST_PATTERN.search(text):
+            updated_call["repair_event"] = "repeat_request"
+        elif _ASK_WHY_PATTERN.search(text):
+            updated_call["repair_event"] = "ask_why"
 
     return updated_customer, updated_call, extracted
 

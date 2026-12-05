@@ -1,4 +1,4 @@
-"""Compiled LangGraph conversation workflow with checkpointing, EMI calculator & RAG."""
+"""Compiled LangGraph conversation workflow with checkpointing, EMI calculator, RAG & checklists."""
 
 from __future__ import annotations
 
@@ -17,11 +17,13 @@ from graph.nodes.qualification import make_qualification_node
 from graph.routing import route_turn_node, select_next_node
 from graph.state import ConversationState
 from knowledge.retrieval import FinanceKnowledgeRetriever
+from services.document_checklist import DocumentChecklistEngine
 from services.finance_calculator import (
     DEFAULT_DEMO_ANNUAL_RATE_PCT,
     DEFAULT_DEMO_TENURE_MONTHS,
 )
 from services.portal_guidance import BankPortalGuidanceService
+from services.question_engine import QuestionEngine
 
 
 def compile_workflow(
@@ -30,6 +32,8 @@ def compile_workflow(
     generator: ResponseGenerator,
     faq_retriever: FinanceKnowledgeRetriever | None = None,
     portal_guidance: BankPortalGuidanceService | None = None,
+    checklist_engine: DocumentChecklistEngine | None = None,
+    question_engine: QuestionEngine | None = None,
     default_interest_rate_pct: float = DEFAULT_DEMO_ANNUAL_RATE_PCT,
     default_tenure_months: int = DEFAULT_DEMO_TENURE_MONTHS,
     checkpointer: Any | None = None,
@@ -37,6 +41,8 @@ def compile_workflow(
     """Build and compile the CARS24 LangGraph StateGraph with checkpointing."""
     resolved_faqs = faq_retriever or FinanceKnowledgeRetriever()
     resolved_portals = portal_guidance or BankPortalGuidanceService()
+    resolved_checklists = checklist_engine or DocumentChecklistEngine()
+    resolved_questions = question_engine or QuestionEngine()
 
     graph = StateGraph(ConversationState)
 
@@ -52,7 +58,14 @@ def compile_workflow(
             default_tenure_months=default_tenure_months,
         ),
     )
-    graph.add_node("qualification", make_qualification_node(system_prompt, generator))
+    graph.add_node(
+        "qualification",
+        make_qualification_node(
+            system_prompt,
+            generator,
+            question_engine=resolved_questions,
+        ),
+    )
     graph.add_node(
         "documents",
         make_documents_node(
@@ -60,6 +73,8 @@ def compile_workflow(
             generator,
             faq_retriever=resolved_faqs,
             portal_guidance=resolved_portals,
+            checklist_engine=resolved_checklists,
+            question_engine=resolved_questions,
         ),
     )
     graph.add_node("escalation", make_escalation_node())
@@ -94,6 +109,8 @@ class VoiceWorkflow:
         generator: ResponseGenerator | None = None,
         faq_retriever: FinanceKnowledgeRetriever | None = None,
         portal_guidance: BankPortalGuidanceService | None = None,
+        checklist_engine: DocumentChecklistEngine | None = None,
+        question_engine: QuestionEngine | None = None,
         default_interest_rate_pct: float | None = None,
         default_tenure_months: int | None = None,
         checkpointer: Any | None = None,
@@ -132,6 +149,8 @@ class VoiceWorkflow:
             generator=generator,
             faq_retriever=faq_retriever,
             portal_guidance=portal_guidance,
+            checklist_engine=checklist_engine,
+            question_engine=question_engine,
             default_interest_rate_pct=resolved_rate,
             default_tenure_months=resolved_tenure,
             checkpointer=self._checkpointer,
