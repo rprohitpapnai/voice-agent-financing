@@ -1,0 +1,3 @@
+pipecat-ai[deepgram,google,cartesia,silero,webrtc,runner]
+python-dotenv>=1.0.1
+loguru>=0.7.2
