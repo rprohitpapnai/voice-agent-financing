@@ -1,0 +1,282 @@
+"""Unit and workflow tests for Phase 2 (LangGraph state, routing, interruptions, Pipecat bridge)."""
+
+from __future__ import annotations
+
+import asyncio
+import unittest
+
+from pipecat.frames.frames import (
+    LLMContextFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+)
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.frame_processor import FrameDirection
+
+from app.config import Settings, load_system_prompt
+from graph.extractor import extract_turn_updates
+from graph.state import ConversationState, get_field_value
+from graph.workflow import VoiceWorkflow
+from voice.langgraph_processor import LangGraphLLMProcessor
+
+
+class _RecordingGenerator:
+    """Deterministic test responder that records every prompt directive it receives."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def agenerate(
+        self,
+        *,
+        system_instruction: str,
+        state: ConversationState,
+        node_instruction: str,
+    ) -> str:
+        self.calls.append(
+            {
+                "system_instruction": system_instruction,
+                "route": state.get("route"),
+                "stage": (state.get("call") or {}).get("stage"),
+                "pending_task": (state.get("call") or {}).get("pending_task"),
+                "interrupted_from": (state.get("call") or {}).get("interrupted_from_stage"),
+                "node_instruction": node_instruction,
+            }
+        )
+        return f"ACK[{state.get('route')}]"
+
+
+class _CapturingLangGraphProcessor(LangGraphLLMProcessor):
+    """Subclass capturing pushed downstream frames for unit testing."""
+
+    def __init__(self, workflow: VoiceWorkflow, *, session_id: str) -> None:
+        super().__init__(workflow, session_id=session_id)
+        self.pushed_frames: list = []
+
+    async def push_frame(self, frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
+        self.pushed_frames.append(frame)
+
+
+class TestExtractor(unittest.TestCase):
+    def test_extracts_indian_amounts_model_employment_and_bank_with_provenance(self) -> None:
+        customer, call, extracted = extract_turn_updates(
+            "I want to buy a used Creta worth 8.5 lakh with 1.5 lakh down payment. "
+            "I am salaried and have an account with HDFC Bank.",
+            {},
+            {},
+        )
+        self.assertEqual(get_field_value(customer, "car_model"), "Creta")
+        self.assertEqual(get_field_value(customer, "vehicle_price_inr"), 850_000)
+        self.assertEqual(get_field_value(customer, "down_payment_inr"), 150_000)
+        self.assertEqual(get_field_value(customer, "employment_type"), "salaried")
+        self.assertEqual(get_field_value(customer, "bank_name"), "HDFC Bank")
+
+        # Verify provenance and non-silent verification
+        price_rec = customer["vehicle_price_inr"]
+        self.assertEqual(price_rec["source"], "user_provided")
+        self.assertFalse(price_rec["verified"])
+        self.assertTrue(price_rec["captured_at"])
+        self.assertIn("vehicle_price_inr", extracted)
+        self.assertFalse(call.get("credential_warning_triggered"))
+
+    def test_context_aware_bare_amount_maps_to_pending_field(self) -> None:
+        customer, call, extracted = extract_turn_updates(
+            "Around 2 lakh",
+            {},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertEqual(get_field_value(customer, "down_payment_inr"), 200_000)
+        self.assertIn("down_payment_inr", extracted)
+        self.assertIsNone(call.get("pending_task"))
+
+
+class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
+    def _make_workflow(self) -> tuple[VoiceWorkflow, _RecordingGenerator]:
+        gen = _RecordingGenerator()
+        wf = VoiceWorkflow(
+            system_prompt=load_system_prompt(),
+            generator=gen,
+        )
+        return wf, gen
+
+    async def test_remembers_state_and_does_not_repeat_questions(self) -> None:
+        wf, _ = self._make_workflow()
+        sid = "session-memory-1"
+
+        await wf.aseed_assistant_message(sid, "Welcome to CARS24. Which car or price range?")
+
+        # Turn 1: bare vehicle price fulfills greeting's pending_task
+        r1 = await wf.ainvoke_turn(sid, "Around 8 lakh")
+        self.assertEqual(get_field_value(r1["customer"], "vehicle_price_inr"), 800_000)
+        self.assertEqual(r1["call"]["pending_task"], "collect_down_payment")
+
+        # Turn 2: bare down payment fulfills collect_down_payment and advances
+        r2 = await wf.ainvoke_turn(sid, "Maybe 1.5 lakh")
+        self.assertEqual(get_field_value(r2["customer"], "vehicle_price_inr"), 800_000)
+        self.assertEqual(get_field_value(r2["customer"], "down_payment_inr"), 150_000)
+        self.assertEqual(r2["call"]["pending_task"], "collect_employment_type")
+
+        # Turn 3: employment type advances to bank_name without re-asking earlier fields
+        r3 = await wf.ainvoke_turn(sid, "I am salaried")
+        self.assertEqual(get_field_value(r3["customer"], "employment_type"), "salaried")
+        self.assertEqual(r3["call"]["pending_task"], "collect_bank_name")
+
+    async def test_preserves_and_resumes_pending_task_across_interruption(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-interrupt-1"
+
+        # Turn 1: customer gives car price -> pending_task becomes collect_down_payment
+        r1 = await wf.ainvoke_turn(sid, "I want financing for a used car worth 8 lakh")
+        self.assertEqual(r1["call"]["stage"], "qualification")
+        self.assertEqual(r1["call"]["pending_task"], "collect_down_payment")
+
+        # Turn 2: customer interrupts with a side finance question
+        r2 = await wf.ainvoke_turn(sid, "Wait, what is EMI and how does tenure work?")
+        self.assertEqual(r2["route"], "finance")
+        self.assertEqual(r2["call"]["stage"], "finance_explanation")
+        self.assertEqual(r2["call"]["pending_task"], "collect_down_payment")
+        self.assertEqual(r2["call"]["interrupted_from_stage"], "qualification")
+        self.assertIn("down payment", gen.calls[-1]["node_instruction"].lower())
+
+        # Turn 3: customer answers the preserved pending task
+        r3 = await wf.ainvoke_turn(sid, "Okay, I can put down 2 lakh")
+        self.assertEqual(get_field_value(r3["customer"], "down_payment_inr"), 200_000)
+        self.assertEqual(get_field_value(r3["customer"], "vehicle_price_inr"), 800_000)
+        self.assertIsNone(r3["call"]["interrupted_from_stage"])
+        self.assertEqual(r3["call"]["pending_task"], "collect_employment_type")
+
+    async def test_respects_customer_decline_and_moves_on(self) -> None:
+        wf, _ = self._make_workflow()
+        sid = "session-decline-1"
+
+        await wf.ainvoke_turn(sid, "I am looking at a car worth 6 lakh")
+        r2 = await wf.ainvoke_turn(sid, "I prefer not to share my down payment right now")
+
+        self.assertIn("down_payment_inr", r2["call"]["declined_fields"])
+        self.assertEqual(r2["call"]["pending_task"], "collect_employment_type")
+
+    async def test_credential_safety_refusal_is_hard_enforced(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-creds-1"
+
+        await wf.ainvoke_turn(sid, "I want a car worth 8 lakh")
+        calls_before = len(gen.calls)
+
+        r2 = await wf.ainvoke_turn(sid, "Can I just tell you my bank password and OTP?")
+        # Deterministic refusal should NOT invoke the LLM
+        self.assertEqual(len(gen.calls), calls_before)
+        self.assertIn("never share", r2["assistant_response"].lower())
+        self.assertIn("otp", r2["assistant_response"].lower())
+        # Pending task from before the credential remark is preserved
+        self.assertEqual(r2["call"]["pending_task"], "collect_down_payment")
+
+    async def test_escalation_builds_structured_handoff_package(self) -> None:
+        wf, _ = self._make_workflow()
+        sid = "session-escalate-1"
+
+        await wf.ainvoke_turn(sid, "I want a car worth 9 lakh and I am salaried")
+        r2 = await wf.ainvoke_turn(sid, "Please transfer me to a human representative")
+
+        self.assertEqual(r2["route"], "escalation")
+        self.assertEqual(r2["call"]["stage"], "escalation")
+        self.assertTrue(r2["call"]["human_handoff_requested"])
+        summary = r2["call"]["handoff_summary"]
+        self.assertIsNotNone(summary)
+        self.assertEqual(summary["session_id"], sid)
+        self.assertEqual(summary["reason"], "explicit_human_request")
+        self.assertTrue(any("9 lakh" in fact for fact in summary["confirmed_facts"]))
+
+    async def test_sessions_are_isolated_in_checkpointer(self) -> None:
+        wf, _ = self._make_workflow()
+        await wf.ainvoke_turn("sess-A", "Car worth 7 lakh, salaried")
+        await wf.ainvoke_turn("sess-B", "Car worth 12 lakh, self-employed")
+
+        state_a = wf.get_session_state("sess-A")
+        state_b = wf.get_session_state("sess-B")
+        self.assertEqual(get_field_value(state_a["customer"], "vehicle_price_inr"), 700_000)
+        self.assertEqual(get_field_value(state_b["customer"], "vehicle_price_inr"), 1_200_000)
+
+    async def test_langgraph_pipecat_processor_emits_llm_frames(self) -> None:
+        wf, _ = self._make_workflow()
+        processor = _CapturingLangGraphProcessor(wf, session_id="sess-pipe-1")
+
+        ctx = LLMContext(messages=[{"role": "user", "content": "I want a car worth 8 lakh"}])
+        await processor._run_turn(ctx.get_messages()[-1]["content"])
+
+        frame_types = [type(f) for f in processor.pushed_frames]
+        self.assertEqual(
+            frame_types,
+            [LLMFullResponseStartFrame, LLMTextFrame, LLMFullResponseEndFrame],
+        )
+        self.assertEqual(processor.pushed_frames[1].text, "ACK[qualification]")
+
+    async def test_phase3_emi_calculation_at_10_percent_and_recalculation(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-emi-1"
+
+        await wf.ainvoke_turn(sid, "I want a car worth 8 lakh with 1.5 lakh down payment")
+        r2 = await wf.ainvoke_turn(sid, "What will my monthly EMI be?")
+
+        self.assertEqual(r2["route"], "finance")
+        emi = r2["call"]["last_emi_calculation"]
+        self.assertIsNotNone(emi)
+        self.assertEqual(emi["principal_inr"], 650_000)
+        self.assertEqual(emi["annual_interest_rate_pct"], 10.0)
+        self.assertEqual(emi["tenure_months"], 60)
+        self.assertEqual(emi["monthly_emi_inr"], 13_811)
+        self.assertIn("13,811", gen.calls[-1]["node_instruction"])
+        self.assertIn("illustrative", gen.calls[-1]["node_instruction"].lower())
+
+        # Follow-up tenure + interest rate triggers deterministic recalculation
+        r3 = await wf.ainvoke_turn(sid, "What about 4 years at 11 percent?")
+        self.assertEqual(r3["route"], "finance")
+        emi3 = r3["call"]["last_emi_calculation"]
+        self.assertEqual(emi3["tenure_months"], 48)
+        self.assertEqual(emi3["annual_interest_rate_pct"], 11.0)
+        self.assertEqual(emi3["rate_source"], "customer_quoted_rate")
+
+    async def test_phase3_grounded_faq_retrieval_in_finance_node(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-faq-1"
+
+        r1 = await wf.ainvoke_turn(sid, "What is a processing fee?")
+        self.assertEqual(r1["route"], "finance")
+        self.assertIn("faq-processing-fee", r1["call"]["retrieved_faq_ids"])
+        self.assertIn("APPROVED KNOWLEDGE SOURCES", gen.calls[-1]["node_instruction"])
+
+    async def test_phase3_asks_bank_then_gives_bank_specific_statement_and_passbook_ways(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-bank-passbook-1"
+
+        # Turn 1: asks how to get bank statement/passbook before bank is known -> asks bank
+        r1 = await wf.ainvoke_turn(sid, "How do I get my bank account statement or passbook?")
+        self.assertEqual(r1["route"], "documents")
+        self.assertEqual(r1["call"]["pending_task"], "collect_bank_name")
+        self.assertIsNone(r1["call"]["bank_guide_used"])
+
+        # Turn 2: customer answers with their bank -> routes back to documents & loads SBI guide
+        r2 = await wf.ainvoke_turn(sid, "I have an account with SBI")
+        self.assertEqual(r2["route"], "documents")
+        self.assertEqual(get_field_value(r2["customer"], "bank_name"), "State Bank of India")
+        self.assertEqual(r2["call"]["bank_guide_used"], "bank-guide-sbi")
+        directive = gen.calls[-1]["node_instruction"]
+        self.assertIn("YONO SBI", directive)
+        self.assertIn("OnlineSBI", directive)
+        self.assertIn("Swayam", directive)
+
+    async def test_phase3_uses_already_known_bank_for_passbook_without_reasking(self) -> None:
+        wf, gen = self._make_workflow()
+        sid = "session-bank-known-1"
+
+        await wf.ainvoke_turn(sid, "I am salaried and my bank is HDFC Bank")
+        r2 = await wf.ainvoke_turn(sid, "How can I get my bank passbook?")
+
+        self.assertEqual(r2["route"], "documents")
+        self.assertEqual(r2["call"]["bank_guide_used"], "bank-guide-hdfc")
+        self.assertIn("HDFC Bank", gen.calls[-1]["node_instruction"])
+        self.assertIn("passbook", gen.calls[-1]["node_instruction"].lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

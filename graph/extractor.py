@@ -1,0 +1,415 @@
+"""Deterministic slot extraction and safety-signal detection for customer turns.
+
+Extracts structured customer financing details (vehicle price, down payment,
+tenure, employment type, bank name, car model, declines, credential warnings,
+and escalation triggers) without requiring an extra LLM call on every turn.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from graph.state import CallContext, CustomerContext, make_field
+
+# Pending-task identifiers mapped to the customer field they aim to collect.
+PENDING_TASK_TO_FIELD: dict[str, str] = {
+    "collect_vehicle_price": "vehicle_price_inr",
+    "collect_down_payment": "down_payment_inr",
+    "collect_employment_type": "employment_type",
+    "collect_bank_name": "bank_name",
+    "collect_tenure": "tenure_months",
+}
+
+_AMOUNT_PATTERN = re.compile(
+    r"(?:₹|rs\.?|inr)?\s*"
+    r"(\d+(?:,\d+)*(?:\.\d+)?)\s*"
+    r"(crores?|cr|lakhs?|lacs?|l\b|thousands?|k\b)?",
+    re.IGNORECASE,
+)
+
+_TENURE_YEARS_PATTERN = re.compile(
+    r"\b(\d{1,2})\s*(?:years?|yrs?|saal)\b",
+    re.IGNORECASE,
+)
+_TENURE_MONTHS_PATTERN = re.compile(
+    r"\b(\d{1,3})\s*(?:months?|mahine|mahina)\b",
+    re.IGNORECASE,
+)
+
+_INTEREST_RATE_PATTERN = re.compile(
+    r"(?:\b(?:at|rate(?:\s+of)?|interest(?:\s+rate)?(?:\s+of)?)\s+)?"
+    r"(\d{1,2}(?:\.\d{1,2})?)\s*(?:%|percent|per\s*cent)\b",
+    re.IGNORECASE,
+)
+
+_BANK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bhdfc\b", re.IGNORECASE), "HDFC Bank"),
+    (re.compile(r"\bicici\b", re.IGNORECASE), "ICICI Bank"),
+    (re.compile(r"\b(?:sbi|state bank(?: of india)?)\b", re.IGNORECASE), "State Bank of India"),
+    (re.compile(r"\baxis\b", re.IGNORECASE), "Axis Bank"),
+    (re.compile(r"\bkotak\b", re.IGNORECASE), "Kotak Mahindra Bank"),
+    (re.compile(r"\bidfc\b", re.IGNORECASE), "IDFC First Bank"),
+    (re.compile(r"\bindusind\b", re.IGNORECASE), "IndusInd Bank"),
+    (re.compile(r"\byes bank\b", re.IGNORECASE), "Yes Bank"),
+    (re.compile(r"\b(?:pnb|punjab national bank)\b", re.IGNORECASE), "Punjab National Bank"),
+    (re.compile(r"\b(?:bob|bank of baroda)\b", re.IGNORECASE), "Bank of Baroda"),
+    (re.compile(r"\bcanara\b", re.IGNORECASE), "Canara Bank"),
+    (re.compile(r"\bfederal bank\b", re.IGNORECASE), "Federal Bank"),
+]
+
+_CAR_MODELS: list[str] = [
+    "Swift",
+    "Baleno",
+    "Creta",
+    "Nexon",
+    "Venue",
+    "Honda City",
+    "i20",
+    "i10",
+    "Brezza",
+    "Dzire",
+    "WagonR",
+    "Seltos",
+    "Innova",
+    "Fortuner",
+    "XUV700",
+    "XUV300",
+    "Punch",
+    "Tiago",
+    "Amaze",
+    "Ertiga",
+    "Harrier",
+    "Scorpio",
+    "Thar",
+    "Polo",
+    "Vento",
+    "Altroz",
+    "Sonet",
+    "Celerio",
+    "Alto",
+]
+
+_CREDENTIAL_PATTERN = re.compile(
+    r"\b(?:bank\s+password|net\s*-?\s*banking\s+(?:password|login|credentials)|"
+    r"upi\s+pin|atm\s+pin|card\s+pin|debit\s+card\s+pin|credit\s+card\s+pin|"
+    r"cvv|otp|one\s+time\s+password|my\s+password\s+is|log\s*in\s+for\s+me)\b",
+    re.IGNORECASE,
+)
+
+_HUMAN_REQUEST_PATTERN = re.compile(
+    r"\b(?:human|real\s+person|live\s+agent|human\s+agent|representative|"
+    r"speak\s+to\s+(?:someone|an?\s+agent|a\s+person|a\s+manager)|"
+    r"talk\s+to\s+(?:someone|an?\s+agent|a\s+person|a\s+manager)|"
+    r"transfer\s+me|customer\s+care|call\s+me\s+back\s+from\s+a\s+person)\b",
+    re.IGNORECASE,
+)
+
+_DISPUTE_COMPLAINT_PATTERN = re.compile(
+    r"\b(?:complaint|complain|dispute|misleading|misled|hidden\s+charges?|"
+    r"wrong\s+charges?|overcharged|cheated|unfair\s+rejection)\b",
+    re.IGNORECASE,
+)
+
+_FRAUD_PATTERN = re.compile(
+    r"\b(?:fraud|scam|unauthori[sz]ed|hacked|someone\s+stole|suspicious\s+transaction)\b",
+    re.IGNORECASE,
+)
+
+_DECLINE_PATTERN = re.compile(
+    r"\b(?:prefer\s+not\s+to|don'?t\s+want\s+to\s+(?:share|say|tell)|"
+    r"rather\s+not\s+(?:share|say)|skip\s+(?:this|that)|not\s+comfortable\s+sharing|"
+    r"keep\s+it\s+private|don'?t\s+know\s+yet|not\s+sure\s+yet)\b",
+    re.IGNORECASE,
+)
+
+_ZERO_DOWN_PAYMENT_PATTERN = re.compile(
+    r"\b(?:no\s+down\s+payment|zero\s+down\s+payment|0\s+down\s+payment|"
+    r"nothing\s+upfront|no\s+upfront)\b",
+    re.IGNORECASE,
+)
+
+
+def _to_inr(num_str: str, unit: str | None) -> int | None:
+    try:
+        value = float(num_str.replace(",", ""))
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+
+    unit_norm = (unit or "").lower()
+    if unit_norm.startswith("cr"):
+        return int(round(value * 10_000_000))
+    if unit_norm.startswith("l"):
+        return int(round(value * 100_000))
+    if unit_norm in ("k", "thousand", "thousands"):
+        return int(round(value * 1_000))
+    # Plain numeric values >= 10,000 are plausible rupee amounts
+    if value >= 10_000:
+        return int(round(value))
+    return None
+
+
+_ROLE_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "down_payment_inr",
+        re.compile(
+            r"\b(?:down\s*payment|upfront|pay\s+now|initial\s+payment|put\s+down)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "monthly_income_inr",
+        re.compile(
+            r"\b(?:salary|income|earn|per\s+month|monthly|take\s+home|ctc)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "vehicle_price_inr",
+        re.compile(
+            r"\b(?:car|vehicle|worth|price|budget|cost|suv|hatchback|sedan)\b",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+
+def _closest_amount_role(text: str, start: int, end: int) -> str | None:
+    """Classify an amount by finding the nearest role keyword within a local clause."""
+    best_role: str | None = None
+    best_distance = 40  # max character distance to associate a keyword with an amount
+
+    for role, pattern in _ROLE_KEYWORD_PATTERNS:
+        for kw_match in pattern.finditer(text):
+            if kw_match.end() <= start:
+                dist = start - kw_match.end()
+            elif kw_match.start() >= end:
+                dist = kw_match.start() - end
+            else:
+                dist = 0
+
+            # Avoid crossing sentence boundaries
+            between = (
+                text[kw_match.end() : start]
+                if kw_match.end() <= start
+                else text[end : kw_match.start()]
+            )
+            if any(sep in between for sep in (".", "?", "!")):
+                continue
+
+            if dist < best_distance:
+                best_distance = dist
+                best_role = role
+
+    return best_role
+
+
+def _extract_amounts(text: str, pending_task: str | None) -> dict[str, int]:
+    """Extract vehicle price, down payment, and monthly income amounts in INR."""
+    results: dict[str, int] = {}
+
+    if _ZERO_DOWN_PAYMENT_PATTERN.search(text):
+        results["down_payment_inr"] = 0
+
+    for match in _AMOUNT_PATTERN.finditer(text):
+        amount = _to_inr(match.group(1), match.group(2))
+        if amount is None:
+            continue
+
+        role = _closest_amount_role(text, match.start(), match.end())
+        if role is not None:
+            results[role] = amount
+        elif pending_task == "collect_down_payment" and "down_payment_inr" not in results:
+            results["down_payment_inr"] = amount
+        elif pending_task == "collect_vehicle_price" and "vehicle_price_inr" not in results:
+            results["vehicle_price_inr"] = amount
+
+    return results
+
+
+def detect_escalation(text: str) -> str | None:
+    """Return an escalation reason if an immediate human-handoff trigger fires."""
+    if _FRAUD_PATTERN.search(text):
+        return "suspected_fraud_or_unauthorised_access"
+    if _DISPUTE_COMPLAINT_PATTERN.search(text):
+        return "customer_dispute_or_complaint"
+    if _HUMAN_REQUEST_PATTERN.search(text):
+        return "explicit_human_request"
+    return None
+
+
+def detect_credential_mention(text: str) -> bool:
+    """Return True if the customer mentions passwords, PINs, CVVs, or OTPs."""
+    return bool(_CREDENTIAL_PATTERN.search(text))
+
+
+def extract_turn_updates(
+    text: str,
+    customer: CustomerContext,
+    call: CallContext,
+) -> tuple[CustomerContext, CallContext, list[str]]:
+    """Extract structured facts & safety signals from the latest user message.
+
+    Returns updated copies of ``(customer, call, extracted_field_names)``.
+    """
+    updated_customer: CustomerContext = dict(customer)  # type: ignore[assignment]
+    updated_call: CallContext = dict(call)  # type: ignore[assignment]
+    extracted: list[str] = []
+
+    pending_task = updated_call.get("pending_task")
+    lower = text.lower()
+
+    # 1. Safety & escalation flags
+    updated_call["credential_warning_triggered"] = detect_credential_mention(text)
+    escalation_reason = detect_escalation(text)
+    if escalation_reason:
+        updated_call["human_handoff_requested"] = True
+        updated_call["escalation_reason"] = escalation_reason
+
+    # 2. Amounts (vehicle price, down payment, monthly income)
+    amounts = _extract_amounts(text, pending_task)
+    for field_name, value in amounts.items():
+        updated_customer[field_name] = make_field(value, source="user_provided", verified=False)  # type: ignore[literal-required]
+        extracted.append(field_name)
+
+    # 3. Tenure
+    year_match = _TENURE_YEARS_PATTERN.search(text)
+    month_match = _TENURE_MONTHS_PATTERN.search(text)
+    if year_match:
+        years = int(year_match.group(1))
+        if 1 <= years <= 10:
+            updated_customer["tenure_months"] = make_field(
+                years * 12, source="user_provided", verified=False
+            )
+            extracted.append("tenure_months")
+    elif month_match:
+        months = int(month_match.group(1))
+        if 6 <= months <= 120:
+            updated_customer["tenure_months"] = make_field(
+                months, source="user_provided", verified=False
+            )
+            extracted.append("tenure_months")
+
+    # 3b. Quoted interest rate (e.g. "10%", "11.5 percent")
+    rate_match = _INTEREST_RATE_PATTERN.search(text)
+    if rate_match:
+        try:
+            rate_val = float(rate_match.group(1))
+        except ValueError:
+            rate_val = -1.0
+        if 0.0 <= rate_val <= 36.0:
+            updated_customer["quoted_interest_rate_pct"] = make_field(
+                rate_val, source="user_provided", verified=False
+            )
+            extracted.append("quoted_interest_rate_pct")
+
+    # 4. Employment type
+    if re.search(
+        r"\b(?:self[\s-]*employed|own\s+business|business\s+owner|run\s+a\s+business|"
+        r"freelanc(?:er|ing)|proprietor|entrepreneur)\b",
+        lower,
+    ):
+        updated_customer["employment_type"] = make_field(
+            "self_employed", source="user_provided", verified=False
+        )
+        extracted.append("employment_type")
+    elif re.search(
+        r"\b(?:salaried|salaried\s+employee|do\s+a\s+job|have\s+a\s+job|work\s+(?:at|in|for)|"
+        r"monthly\s+salary|payroll)\b",
+        lower,
+    ):
+        updated_customer["employment_type"] = make_field(
+            "salaried", source="user_provided", verified=False
+        )
+        extracted.append("employment_type")
+
+    # 5. Bank name
+    for pattern, canonical_name in _BANK_PATTERNS:
+        if pattern.search(text):
+            updated_customer["bank_name"] = make_field(
+                canonical_name, source="user_provided", verified=False
+            )
+            extracted.append("bank_name")
+            break
+
+    # 6. Car model
+    for model in _CAR_MODELS:
+        if re.search(rf"\b{re.escape(model)}\b", text, re.IGNORECASE):
+            updated_customer["car_model"] = make_field(
+                model, source="user_provided", verified=False
+            )
+            extracted.append("car_model")
+            break
+
+    # 7. Respect customer refusal/deferral on the active pending field
+    declined: list[str] = list(updated_call.get("declined_fields") or [])
+    if pending_task and pending_task in PENDING_TASK_TO_FIELD:
+        pending_field = PENDING_TASK_TO_FIELD[pending_task]
+        if pending_field in extracted:
+            # Pending task fulfilled!
+            updated_call["pending_task"] = None
+            updated_call["interrupted_from_stage"] = None
+            updated_call["clarification_attempts"] = 0
+        elif _DECLINE_PATTERN.search(text):
+            if pending_field not in declined:
+                declined.append(pending_field)
+            updated_call["declined_fields"] = declined
+            updated_call["pending_task"] = None
+            updated_call["interrupted_from_stage"] = None
+
+    return updated_customer, updated_call, extracted
+
+
+def next_missing_qualification_field(
+    customer: CustomerContext,
+    call: CallContext,
+) -> tuple[str, str] | None:
+    """Select the single most relevant missing field to ask next.
+
+    Returns ``(pending_task_id, spoken_question_hint)`` or ``None`` if all core
+    Phase 2 qualification fields have been provided or declined.
+    """
+    declined = set(call.get("declined_fields") or [])
+
+    ordered_checks: list[tuple[str, str, str]] = [
+        (
+            "vehicle_price_inr",
+            "collect_vehicle_price",
+            "Ask which car or approximate price range they are considering.",
+        ),
+        (
+            "down_payment_inr",
+            "collect_down_payment",
+            "Ask what approximate down payment they are planning to make.",
+        ),
+        (
+            "employment_type",
+            "collect_employment_type",
+            "Ask whether they are salaried or self-employed so you can explain relevant document requirements.",
+        ),
+        (
+            "bank_name",
+            "collect_bank_name",
+            "Ask which bank they primarily use if they want help preparing bank statements.",
+        ),
+    ]
+
+    for field_name, task_id, hint in ordered_checks:
+        if field_name not in customer and field_name not in declined:
+            return task_id, hint
+
+    return None
+
+
+def pending_task_resume_hint(pending_task: str | None) -> str | None:
+    """Return a concise natural-language reminder to resume a paused task."""
+    hints: dict[str, str] = {
+        "collect_vehicle_price": "ask which car or approximate price range they are looking at",
+        "collect_down_payment": "ask what approximate down payment they are planning",
+        "collect_employment_type": "ask whether they are salaried or self-employed",
+        "collect_bank_name": "ask which bank they use for their main account",
+        "collect_tenure": "ask what loan tenure they have in mind",
+    }
+    return hints.get(pending_task or "")

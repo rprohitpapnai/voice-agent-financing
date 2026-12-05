@@ -38,7 +38,10 @@ async def bot(runner_args: RunnerArguments) -> None:
     await run_voice_bot(
         transport,
         settings,
+        session_id=getattr(runner_args, "session_id", None),
         handle_sigint=getattr(runner_args, "handle_sigint", False),
+        handle_sigterm=getattr(runner_args, "handle_sigterm", False),
+        idle_timeout_secs=getattr(runner_args, "pipeline_idle_timeout_secs", 300.0),
     )
 
 

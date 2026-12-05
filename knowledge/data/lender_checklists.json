@@ -1,0 +1,340 @@
+[
+  {
+    "id": "policy-partner-bank-a-salaried",
+    "lender_name": "Partner Bank A",
+    "aliases": ["partner bank a", "bank a", "lender a", "standard bank"],
+    "product_name": "Used Car Loan (Standard)",
+    "customer_category": "salaried",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies your identity and links your tax and credit profile.",
+        "required": true,
+        "period_note": "Clear front copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, Driving Licence, or Voter ID)",
+        "category": "address",
+        "purpose": "Confirms your current residential address for KYC compliance.",
+        "required": true,
+        "period_note": "Valid officially valid document"
+      },
+      {
+        "doc_id": "salary_slips_3m",
+        "name": "Latest 3 Months Salary Slips",
+        "category": "income",
+        "purpose": "Confirms your current monthly take-home salary and employer stability.",
+        "required": true,
+        "period_note": "Last 3 consecutive months"
+      },
+      {
+        "doc_id": "bank_statement_3m",
+        "name": "Salary Account Bank Statement PDF",
+        "category": "banking",
+        "purpose": "Verifies regular salary credits and existing monthly EMI obligations.",
+        "required": true,
+        "period_note": "Last 3 months up to current week",
+        "statement_months": 3
+      },
+      {
+        "doc_id": "form_16_or_emp_id",
+        "name": "Form 16 or Company Employment ID",
+        "category": "income",
+        "purpose": "Helps speed up employment verification if requested during review.",
+        "required": false,
+        "period_note": "Latest financial year or valid ID"
+      }
+    ],
+    "policy_notes": "Requirements are illustrative for Partner Bank A salaried applicants and may vary based on loan amount and lender review.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  },
+  {
+    "id": "policy-partner-bank-a-self-employed",
+    "lender_name": "Partner Bank A",
+    "aliases": ["partner bank a", "bank a", "lender a", "standard bank"],
+    "product_name": "Used Car Loan (Standard)",
+    "customer_category": "self_employed",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies your identity and tax profile.",
+        "required": true,
+        "period_note": "Clear front copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, Driving Licence, or Voter ID)",
+        "category": "address",
+        "purpose": "Confirms your residential KYC address.",
+        "required": true,
+        "period_note": "Valid officially valid document"
+      },
+      {
+        "doc_id": "itr_2y",
+        "name": "Last 2 Years Income Tax Returns (ITR) with Computation",
+        "category": "income",
+        "purpose": "Demonstrates declared annual business or professional income.",
+        "required": true,
+        "period_note": "Latest 2 assessment years"
+      },
+      {
+        "doc_id": "business_proof",
+        "name": "Business Registration or GST Certificate",
+        "category": "business",
+        "purpose": "Confirms business existence and continuity.",
+        "required": true,
+        "period_note": "GST, Udyam, or Shop & Establishment certificate"
+      },
+      {
+        "doc_id": "bank_statement_6m",
+        "name": "Primary Account Bank Statement PDF",
+        "category": "banking",
+        "purpose": "Shows regular business cash flow and repayment capacity.",
+        "required": true,
+        "period_note": "Last 6 months",
+        "statement_months": 6
+      }
+    ],
+    "policy_notes": "Requirements are illustrative for Partner Bank A self-employed applicants and may vary by lender assessment.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  },
+  {
+    "id": "policy-partner-nbfc-b-salaried",
+    "lender_name": "Partner NBFC B",
+    "aliases": ["partner nbfc b", "nbfc b", "lender b", "express nbfc"],
+    "product_name": "Express Used Car Loan",
+    "customer_category": "salaried",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies identity and credit history.",
+        "required": true,
+        "period_note": "Clear front copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, or Driving Licence)",
+        "category": "address",
+        "purpose": "Confirms your current residential address.",
+        "required": true,
+        "period_note": "Valid official ID"
+      },
+      {
+        "doc_id": "bank_statement_6m",
+        "name": "Bank Statement PDF Showing Salary Credits",
+        "category": "banking",
+        "purpose": "Primary verification of salary regularity and monthly cash flow.",
+        "required": true,
+        "period_note": "Last 6 months",
+        "statement_months": 6
+      },
+      {
+        "doc_id": "salary_slips_2m",
+        "name": "Latest 2 Months Salary Slips",
+        "category": "income",
+        "purpose": "Confirms salary breakup and deductions.",
+        "required": true,
+        "period_note": "Last 2 months"
+      }
+    ],
+    "policy_notes": "Partner NBFC B uses a 6-month bank statement for salaried applicants rather than 3 months. Sample policy subject to lender confirmation.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  },
+  {
+    "id": "policy-partner-nbfc-b-self-employed",
+    "lender_name": "Partner NBFC B",
+    "aliases": ["partner nbfc b", "nbfc b", "lender b", "express nbfc"],
+    "product_name": "Express Used Car Loan",
+    "customer_category": "self_employed",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies identity and credit bureau profile.",
+        "required": true,
+        "period_note": "Clear front copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, or Driving Licence)",
+        "category": "address",
+        "purpose": "Confirms residential KYC address.",
+        "required": true,
+        "period_note": "Valid official ID"
+      },
+      {
+        "doc_id": "bank_statement_12m",
+        "name": "Operative Account Bank Statement PDF",
+        "category": "banking",
+        "purpose": "Evaluates full-year banking turnover and cash-flow stability.",
+        "required": true,
+        "period_note": "Last 12 months",
+        "statement_months": 12
+      },
+      {
+        "doc_id": "itr_or_gst_1y",
+        "name": "Latest 1 Year ITR or GST Returns",
+        "category": "income",
+        "purpose": "Supports declared business turnover and income.",
+        "required": true,
+        "period_note": "Latest assessment year or recent GST filings"
+      },
+      {
+        "doc_id": "business_vintage_proof",
+        "name": "Business Vintage Proof (Shop Act, Udyam, or Trade Licence)",
+        "category": "business",
+        "purpose": "Optional supporting proof if business continuity needs confirmation.",
+        "required": false,
+        "period_note": "Any valid registration"
+      }
+    ],
+    "policy_notes": "Partner NBFC B requests a 12-month banking history for self-employed applicants. Sample policy subject to lender confirmation.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  },
+  {
+    "id": "policy-hdfc-used-car-salaried",
+    "lender_name": "HDFC Used Car Loan",
+    "aliases": ["hdfc used car", "hdfc loan", "hdfc finance", "hdfc lender"],
+    "product_name": "HDFC Used Car Loan (Sample)",
+    "customer_category": "salaried",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies identity and tax profile.",
+        "required": true,
+        "period_note": "Clear copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, Driving Licence, or Utility Bill)",
+        "category": "address",
+        "purpose": "Confirms residential address for KYC.",
+        "required": true,
+        "period_note": "Valid official document"
+      },
+      {
+        "doc_id": "salary_slips_3m",
+        "name": "Latest 3 Months Salary Slips",
+        "category": "income",
+        "purpose": "Verifies regular monthly salary.",
+        "required": true,
+        "period_note": "Last 3 months"
+      },
+      {
+        "doc_id": "bank_statement_3m",
+        "name": "Bank Statement PDF",
+        "category": "banking",
+        "purpose": "Confirms salary credits and monthly obligations.",
+        "required": true,
+        "period_note": "Last 3 months",
+        "statement_months": 3
+      }
+    ],
+    "policy_notes": "Sample checklist for HDFC Used Car Loan (salaried). Exact lender requirements may vary and must be confirmed with the lender.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  },
+  {
+    "id": "policy-hdfc-used-car-self-employed",
+    "lender_name": "HDFC Used Car Loan",
+    "aliases": ["hdfc used car", "hdfc loan", "hdfc finance", "hdfc lender"],
+    "product_name": "HDFC Used Car Loan (Sample)",
+    "customer_category": "self_employed",
+    "documents": [
+      {
+        "doc_id": "pan_card",
+        "name": "PAN Card",
+        "category": "identity",
+        "purpose": "Verifies identity and tax profile.",
+        "required": true,
+        "period_note": "Clear copy"
+      },
+      {
+        "doc_id": "address_proof",
+        "name": "Address Proof (Aadhaar, Passport, or Driving Licence)",
+        "category": "address",
+        "purpose": "Confirms residential address for KYC.",
+        "required": true,
+        "period_note": "Valid official document"
+      },
+      {
+        "doc_id": "itr_2y",
+        "name": "Last 2 Years ITR with Profit and Loss Statement",
+        "category": "income",
+        "purpose": "Verifies annual business profitability and declared income.",
+        "required": true,
+        "period_note": "Latest 2 financial years"
+      },
+      {
+        "doc_id": "bank_statement_6m",
+        "name": "Bank Statement PDF",
+        "category": "banking",
+        "purpose": "Confirms business cash flows and banking conduct.",
+        "required": true,
+        "period_note": "Last 6 months",
+        "statement_months": 6
+      },
+      {
+        "doc_id": "business_continuity_proof",
+        "name": "Business Continuity Proof (GST or Registration Certificate)",
+        "category": "business",
+        "purpose": "Confirms ongoing business operations.",
+        "required": true,
+        "period_note": "Valid business proof"
+      }
+    ],
+    "policy_notes": "Sample checklist for HDFC Used Car Loan (self-employed). Exact lender requirements may vary and must be confirmed with the lender.",
+    "source": "CARS24 Sample Lender Checklist Matrix",
+    "owner": "CARS24 Lender Partnerships",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — needs CARS24 and lender confirmation"
+  }
+]

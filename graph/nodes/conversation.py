@@ -1,0 +1,82 @@
+"""Conversation node: greetings, credential safety refusals, general guidance, closing."""
+
+from __future__ import annotations
+
+from graph.extractor import pending_task_resume_hint
+from graph.nodes.llm_helper import ResponseGenerator
+from graph.state import ConversationState, summarize_customer_facts
+
+
+def make_conversation_node(system_prompt: str, generator: ResponseGenerator):
+    """Build the general conversation, safety-refusal, and closing node."""
+
+    async def conversation_node(state: ConversationState) -> ConversationState:
+        call = dict(state.get("call") or {})
+        customer = state.get("customer") or {}
+        intent = call.get("intent", "general_guidance")
+        pending_task = call.get("pending_task")
+        resume_hint = pending_task_resume_hint(pending_task)
+
+        # Hard policy guardrail in code (Blueprint Section 13): never accept credentials.
+        if call.get("credential_warning_triggered"):
+            call["credential_warning_triggered"] = False
+            base_refusal = (
+                "For your security, please never share your bank password, UPI PIN, "
+                "card PIN, CVV, or OTP with me. You should always log in directly on "
+                "your bank's official app or website."
+            )
+            if resume_hint:
+                response = f"{base_refusal} Whenever you're ready, we can continue if you'd like to {resume_hint}."
+            else:
+                response = (
+                    f"{base_refusal} I can guide you step by step on how to download "
+                    "your documents safely instead. How would you like to proceed?"
+                )
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        if intent == "closing":
+            facts = summarize_customer_facts(customer)  # type: ignore[arg-type]
+            facts_summary = "; ".join(facts) if facts else "general car financing options"
+            directive = (
+                f"The customer is wrapping up the conversation. Briefly summarise what was discussed "
+                f"({facts_summary}), mention any pending next step without implying loan approval, "
+                "and close politely."
+            )
+            call["pending_task"] = None
+            call["interrupted_from_stage"] = None
+        elif intent == "greeting":
+            directive = (
+                "Greet the customer warmly as a CARS24 car-financing assistant. "
+                + (
+                    f"Gently offer to continue where you left off and {resume_hint}."
+                    if resume_hint
+                    else "Ask one short question about which car or price range they are considering."
+                )
+            )
+        else:
+            directive = (
+                "Respond helpfully and concisely to the customer's remark. "
+                + (
+                    f"After answering, naturally bridge back to the pending step: {resume_hint}."
+                    if resume_hint
+                    else "Ask one clear follow-up question to move their car-financing guidance forward."
+                )
+            )
+
+        response = await generator.agenerate(
+            system_instruction=system_prompt,
+            state=state,
+            node_instruction=directive,
+        )
+        call["last_question_asked"] = response
+        return {
+            "call": call,
+            "assistant_response": response,
+            "messages": [{"role": "assistant", "content": response}],
+        }
+
+    return conversation_node

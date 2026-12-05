@@ -93,6 +93,13 @@ class TestPhase1VoicePipeline(unittest.TestCase):
         self.assertTrue(params.audio_in_enabled)
         self.assertTrue(params.audio_out_enabled)
 
+    def test_cartesia_tts_keeps_default_model_when_env_blank(self) -> None:
+        from voice.tts import create_tts_service
+
+        tts = create_tts_service(self._sample_settings())
+        self.assertTrue(tts._settings.model)
+        self.assertNotEqual(tts._settings.model, "")
+
 
 if __name__ == "__main__":
     unittest.main()

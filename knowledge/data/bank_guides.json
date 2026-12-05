@@ -1,0 +1,283 @@
+[
+  {
+    "id": "bank-guide-hdfc",
+    "bank_name": "HDFC Bank",
+    "aliases": ["hdfc", "hdfc bank"],
+    "official_domain": "hdfcbank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "HDFC Bank MobileBanking App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official HDFC Bank MobileBanking app and sign in directly.",
+          "Tap Accounts, select your savings or current account, and open Statement or Request Statement.",
+          "Select the date range requested by the lender and download the statement as a PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "HDFC NetBanking Website",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://netbanking.hdfcbank.com",
+        "steps": [
+          "Log in directly on the official HDFC NetBanking portal at netbanking.hdfcbank.com.",
+          "Go to Accounts, then Enquire, and choose Download Historical Statement.",
+          "Pick the required date range and save the statement in PDF format."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "Branch Passbook or Stamped Statement",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "If you prefer a physical passbook or stamped statement, visit your nearest HDFC Bank branch with your passbook and valid ID.",
+          "Ask the branch desk to update your passbook or print a stamped account statement for the required period."
+        ]
+      }
+    ],
+    "safety_note": "Log in directly on HDFC Bank's official app or website. Never share your NetBanking password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-icici",
+    "bank_name": "ICICI Bank",
+    "aliases": ["icici", "icici bank"],
+    "official_domain": "icicibank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "ICICI iMobile Pay App (Statement & e-Passbook)",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official ICICI iMobile Pay app and sign in directly.",
+          "Tap Accounts and Deposits, choose your account, and open Statement or Detailed Statement.",
+          "Select the date range requested by the lender and download or email the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "ICICI Internet Banking Website",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.icicibank.com",
+        "steps": [
+          "Log in directly on the official ICICI Internet Banking website at icicibank.com.",
+          "Go to Bank Accounts, open View Detailed Statement, choose your date range, and download as PDF."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "Branch Passbook Update",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "Visit your ICICI Bank branch with your passbook and ID to get it updated or request a stamped statement for the required period."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official ICICI iMobile Pay app or icicibank.com. Never share your login password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-sbi",
+    "bank_name": "State Bank of India",
+    "aliases": ["sbi", "state bank", "state bank of india"],
+    "official_domain": "onlinesbi.sbi",
+    "methods": [
+      {
+        "channel": "epassbook_app",
+        "label": "YONO SBI or YONO Lite mPassbook",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official YONO SBI or YONO Lite SBI app and sign in directly.",
+          "Tap Accounts, open your account, and select Passbook or mPassbook / Download Statement.",
+          "Choose the requested date range and save the statement as a PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "OnlineSBI Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://retail.onlinesbi.sbi",
+        "steps": [
+          "Log in directly on the official OnlineSBI portal at retail.onlinesbi.sbi.",
+          "Go to My Accounts and Profile, choose Account Statement, select the date range, and download in PDF format."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "SBI Branch or Swayam Passbook Kiosk",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "You can print and update your physical SBI passbook at an SBI Swayam self-service kiosk or at your home branch counter with your passbook."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official YONO SBI app or onlinesbi.sbi. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-axis",
+    "bank_name": "Axis Bank",
+    "aliases": ["axis", "axis bank"],
+    "official_domain": "axisbank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "Axis Mobile (Open) App",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official Axis Mobile app and sign in directly.",
+          "Go to Accounts, tap View Statement or e-Statement, pick the requested date range, and download the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Axis Bank Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.axisbank.com",
+        "steps": [
+          "Log in directly on axisbank.com Internet Banking.",
+          "Open Accounts, select Detailed Statement, choose the period required by the lender, and export as PDF."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "Axis Bank Branch Passbook",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "Visit your Axis Bank branch with your passbook and valid ID to get your passbook updated or request a stamped statement."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official Axis Mobile app or axisbank.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-kotak",
+    "bank_name": "Kotak Mahindra Bank",
+    "aliases": ["kotak", "kotak bank", "kotak mahindra", "kotak mahindra bank", "kotak811"],
+    "official_domain": "kotak.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "Kotak Mobile Banking or Kotak811 App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official Kotak Mobile Banking or Kotak811 app and sign in directly.",
+          "Go to Bank Account, open Account Statement, pick the required date range, and download the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Kotak Net Banking Website",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://netbanking.kotak.com",
+        "steps": [
+          "Log in directly on netbanking.kotak.com.",
+          "Navigate to Statements, select Account Statement for the required duration, and download in PDF format."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "Kotak Branch Passbook or Statement",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "Visit a Kotak Mahindra Bank branch with your passbook and ID if you need a printed passbook update or stamped statement."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official Kotak app or kotak.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-pnb",
+    "bank_name": "Punjab National Bank",
+    "aliases": ["pnb", "punjab national bank"],
+    "official_domain": "netpnb.com",
+    "methods": [
+      {
+        "channel": "epassbook_app",
+        "label": "PNB ONE App (mPassbook & Statement)",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official PNB ONE app and sign in directly.",
+          "Tap mPassbook or Accounts, select your account and the required date range, and download the statement as a PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "PNB Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://netpnb.com",
+        "steps": [
+          "Log in directly on netpnb.com.",
+          "Open Manage Accounts, select Account Statement for the required period, and save as PDF."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "PNB Branch Passbook Printing",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "Visit your PNB branch or passbook printing kiosk with your passbook to get the latest entries printed."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official PNB ONE app or netpnb.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  }
+]
