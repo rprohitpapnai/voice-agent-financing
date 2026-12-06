@@ -90,6 +90,12 @@ class CallContext(TypedDict, total=False):
     upload_link_url: str | None
     upload_token: str | None
     document_refs: dict[str, str]
+    customer_tone: str
+    tone_confidence: float
+    tone_signals: list[str]
+    tone_guidance: str
+    frustrated_turns: int
+    offer_human_from_tone: bool
 
 
 def _append_capped_messages(

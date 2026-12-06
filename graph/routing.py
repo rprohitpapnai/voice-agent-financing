@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import re
 
+from loguru import logger
+
 from graph.extractor import PENDING_TASK_TO_FIELD, extract_turn_updates
 from graph.state import CallContext, ConversationState, RouteTarget, WorkflowStage
+from services.tone_analyzer import analyze_tone
 
 _CONSENT_GRANT_PATTERN = re.compile(
     r"\b(?:yes|yeah|yep|sure|okay|ok|i\s+consent|i\s+agree|go\s+ahead|"
@@ -273,6 +276,25 @@ def route_turn_node(state: ConversationState) -> ConversationState:
 
     updated_call["intent"] = intent
     updated_call["stage"] = target_stage
+
+    prior_frustrated = int(updated_call.get("frustrated_turns") or 0)
+    tone_result = analyze_tone(
+        user_text,
+        prior_frustrated_turns=prior_frustrated,
+        clarification_attempts=int(updated_call.get("clarification_attempts") or 0),
+    )
+    updated_call["customer_tone"] = tone_result.tone
+    updated_call["tone_confidence"] = tone_result.confidence
+    updated_call["tone_signals"] = list(tone_result.signals)
+    updated_call["tone_guidance"] = tone_result.response_guidance
+    updated_call["frustrated_turns"] = (
+        prior_frustrated + 1 if tone_result.tone == "frustrated" else prior_frustrated
+    )
+    updated_call["offer_human_from_tone"] = tone_result.should_offer_human
+    logger.info(
+        f"[Tone] detected={tone_result.tone} confidence={tone_result.confidence:.2f} "
+        f"signals={list(tone_result.signals)} frustrated_turns={updated_call['frustrated_turns']}"
+    )
 
     return {
         "messages": [{"role": "user", "content": user_text}],

@@ -250,6 +250,7 @@ class VoiceWorkflow:
             escalation_reason=call_ctx.get("escalation_reason"),
             credential_blocked=(intent == "credential_safety_refusal"),
             prompt_injection_blocked=(intent == "prompt_injection_refusal"),
+            customer_tone=call_ctx.get("customer_tone") or "neutral",
         )
         return result
 

@@ -99,6 +99,7 @@ class TurnTrace:
     prompt_injection_blocked: bool
     user_preview: str
     assistant_preview: str
+    customer_tone: str = "neutral"
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -133,6 +134,7 @@ class ObservabilityService:
         escalation_reason: str | None = None,
         credential_blocked: bool = False,
         prompt_injection_blocked: bool = False,
+        customer_tone: str = "neutral",
         metadata: dict[str, Any] | None = None,
     ) -> TurnTrace:
         """Record a redacted per-turn trace event."""
@@ -160,6 +162,7 @@ class ObservabilityService:
             prompt_injection_blocked=prompt_injection_blocked,
             user_preview=redact_trace_text(user_text),
             assistant_preview=redact_trace_text(assistant_text),
+            customer_tone=customer_tone,
             metadata=redact_dict(metadata or {}),
         )
         self._traces.append(trace)

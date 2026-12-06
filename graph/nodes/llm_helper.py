@@ -84,6 +84,11 @@ def build_state_context_block(state: ConversationState) -> str:
             "Answer their current question first, then briefly and naturally return to the pending task."
         )
 
+    customer_tone = call.get("customer_tone")
+    tone_guidance = call.get("tone_guidance")
+    if customer_tone and customer_tone != "neutral" and tone_guidance:
+        lines.append(f"Detected customer tone: {customer_tone}. {tone_guidance}")
+
     return "\n".join(lines)
 
 

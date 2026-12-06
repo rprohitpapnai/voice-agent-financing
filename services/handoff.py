@@ -43,6 +43,7 @@ class HandoffPackage:
     document_statuses: dict[str, str]
     document_refs: dict[str, str]
     consent_status: str
+    customer_tone: str = "neutral"
     callback_preference: str | None = None
     status: HandoffStatus = "open"
 
@@ -143,6 +144,7 @@ class HandoffService:
             document_statuses=doc_statuses,
             document_refs=dict(call.get("document_refs") or {}),
             consent_status=call.get("consent_status") or "not_requested",
+            customer_tone=call.get("customer_tone") or "neutral",
             callback_preference=(
                 redact_trace_text(callback_preference, max_len=100)
                 if callback_preference
