@@ -22,7 +22,7 @@ class Settings:
     gemini_model: str = "gemini-3.5-flash-lite"
     deepgram_model: str = "nova-3"
     deepgram_language: str = "multi"
-    cartesia_voice_id: str = "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"
+    cartesia_voice_id: str = "47f3bbb1-e98f-4e0c-92c5-5f0325e1e206"
     cartesia_model: str | None = None
     vad_confidence: float = 0.7
     vad_start_secs: float = 0.2
@@ -77,7 +77,7 @@ def get_settings() -> Settings:
         deepgram_model=os.getenv("DEEPGRAM_MODEL", "nova-3").strip(),
         deepgram_language=os.getenv("DEEPGRAM_LANGUAGE", "multi").strip(),
         cartesia_voice_id=os.getenv(
-            "CARTESIA_VOICE_ID", "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"
+            "CARTESIA_VOICE_ID", "47f3bbb1-e98f-4e0c-92c5-5f0325e1e206"
         ).strip(),
         cartesia_model=os.getenv("CARTESIA_MODEL", "").strip() or None,
         vad_confidence=float(os.getenv("VAD_CONFIDENCE", "0.7")),

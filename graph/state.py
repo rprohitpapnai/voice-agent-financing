@@ -59,6 +59,7 @@ class CustomerContext(TypedDict, total=False):
     preferred_lender: FieldRecord
     monthly_income_inr: FieldRecord
     quoted_interest_rate_pct: FieldRecord
+    target_monthly_emi_inr: FieldRecord
 
 
 class CallContext(TypedDict, total=False):
@@ -83,6 +84,10 @@ class CallContext(TypedDict, total=False):
     escalation_reason: str | None
     handoff_summary: dict[str, Any] | None
     last_emi_calculation: dict[str, Any] | None
+    last_reverse_emi: dict[str, Any] | None
+    last_emi_comparison: dict[str, Any] | None
+    last_car_comparison: dict[str, Any] | None
+    compared_car_models: list[str]
     retrieved_faq_ids: list[str]
     bank_guide_used: str | None
     document_checklist: dict[str, Any] | None
@@ -203,5 +208,9 @@ def summarize_customer_facts(customer: CustomerContext) -> list[str]:
     income = get_field_value(customer, "monthly_income_inr")
     if income is not None:
         lines.append(f"Approximate monthly income: {format_inr(income)}")
+
+    target_emi = get_field_value(customer, "target_monthly_emi_inr")
+    if target_emi is not None:
+        lines.append(f"Target monthly EMI budget: {format_inr(target_emi)}/month")
 
     return lines

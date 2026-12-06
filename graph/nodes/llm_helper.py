@@ -115,7 +115,7 @@ class GeminiResponseGenerator:
         language_rule = build_language_instruction(preferred_language)
         detailed = wants_detailed_response(latest_user)
         length_rule = (
-            "The customer asked for detail. Give a clear 3 to 4 sentence explanation in plain spoken language."
+            "The customer asked for detail. Give a clear step-by-step explanation in 4 to 5 short spoken sentences so every step is crystal clear."
             if detailed
             else "Be specific and concise: reply in 1 to 2 short spoken sentences (under 30 words). Only go deep if the customer asks."
         )
@@ -147,7 +147,7 @@ class GeminiResponseGenerator:
         config_kwargs: dict = {
             "system_instruction": full_system,
             "temperature": 0.3,
-            "max_output_tokens": 260 if detailed else 150,
+            "max_output_tokens": 340 if detailed else 150,
         }
         # Minimize voice latency on Gemini 2.5 series by disabling hidden thinking tokens.
         if self._settings.gemini_model.startswith("gemini-2.5"):

@@ -275,6 +275,15 @@ _ROLE_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
     (
+        "target_monthly_emi_inr",
+        re.compile(
+            r"\b(?:monthly\s+emi|emi\s+budget|emi\s+of|target\s+emi|can\s+pay|pay\s+per\s+month|"
+            r"afford\s+(?:an?\s+)?(?:emi|monthly)|har\s+mahine|mahine\s+ka\s+emi|"
+            r"de\s+sakta|de\s+sakti|kist)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "monthly_income_inr",
         re.compile(
             r"\b(?:salary|income|earn|per\s+month|monthly|take\s+home|ctc)\b",
@@ -346,6 +355,12 @@ def _extract_amounts(
             results["down_payment_inr"] = amount
         elif pending_task == "collect_vehicle_price" and "vehicle_price_inr" not in results:
             results["vehicle_price_inr"] = amount
+        elif (
+            "vehicle_price_inr" not in results
+            and amount >= 100_000
+            and any(re.search(rf"\b{re.escape(m)}\b", text, re.IGNORECASE) for m in _CAR_MODELS)
+        ):
+            results["vehicle_price_inr"] = amount
 
     # Handle percentage down payment (e.g., "20 percent") when vehicle price is known
     if (
@@ -360,6 +375,31 @@ def _extract_amounts(
                 results["down_payment_inr"] = int(round(known_vehicle_price_inr * pct / 100.0))
 
     return results
+
+
+def extract_comparison_tenures(text: str) -> list[int]:
+    """Extract multiple distinct tenures (in months) when customer compares options (e.g. '3 vs 5 years')."""
+    tenures: list[int] = []
+    for m in _TENURE_YEARS_PATTERN.finditer(text):
+        yrs = int(m.group(1))
+        if 1 <= yrs <= 10 and (yrs * 12) not in tenures:
+            tenures.append(yrs * 12)
+    for m in _TENURE_MONTHS_PATTERN.finditer(text):
+        mos = int(m.group(1))
+        if 6 <= mos <= 120 and mos not in tenures:
+            tenures.append(mos)
+    # Also catch shorthand like "3 vs 5 years" or "3 and 5 years" or "3 aur 5 saal"
+    pair_match = re.search(
+        r"\b(\d{1,2})\s*(?:vs\.?|versus|and|or|aur|ya)\s*(\d{1,2})\s*(?:years?|yrs?|saal)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if pair_match:
+        for grp in (pair_match.group(1), pair_match.group(2)):
+            yrs = int(grp)
+            if 1 <= yrs <= 10 and (yrs * 12) not in tenures:
+                tenures.append(yrs * 12)
+    return sorted(tenures)
 
 
 def detect_escalation(text: str) -> str | None:

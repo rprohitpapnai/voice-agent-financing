@@ -12,6 +12,7 @@ from loguru import logger
 
 from graph.extractor import PENDING_TASK_TO_FIELD, extract_turn_updates
 from graph.state import CallContext, ConversationState, RouteTarget, WorkflowStage
+from services.car_comparison import extract_car_models
 from services.language import detect_language_preference, is_language_selection_only
 from services.scope_guard import is_out_of_scope
 from services.tone_analyzer import analyze_tone
@@ -60,11 +61,29 @@ _DOCUMENT_INTENT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_CAR_COMPARE_PATTERN = re.compile(
+    r"\b(?:which\s+car|confused\s+between|can'?t\s+decide|cannot\s+decide|not\s+sure\s+which|"
+    r"other\s+(?:car|options?)|similar\s+cars?|alternatives?|suggest\s+(?:a\s+|some\s+)?cars?|"
+    r"compare\s+(?:cars?|with)|better\s+(?:car|option)|kaunsi\s+(?:car|gaadi)|"
+    r"koi\s+(?:aur|dusri)\s+(?:car|gaadi)|aur\s+options?)\b",
+    re.IGNORECASE,
+)
+
+_ELIGIBILITY_QUERY_PATTERN = re.compile(
+    r"\b(?:am\s+i\s+eligible|will\s+i\s+(?:be\s+eligible|get\s+(?:approved|a\s+loan|the\s+loan))|"
+    r"check\s+(?:my\s+)?eligibility|eligibility\s+(?:criteria|check|kya\s+hai)|"
+    r"kya\s+(?:mujhe|main)\s+loan\s+mil(?:ega|\s+sakta|\s+jayega)|loan\s+mil\s+jayega)\b",
+    re.IGNORECASE,
+)
+
 _FINANCE_CONCEPT_PATTERN = re.compile(
     r"\b(?:emi|kist|interest\s+rate|interest|byaj|tenure|processing\s+fee|fees?|charges?|"
     r"fixed\s+rate|floating\s+rate|variable\s+rate|prepayment|foreclosure|"
     r"close\s+loan\s+early|loan\s+band|cibil|credit\s+score|stamp\s+duty|hypothecation|"
     r"rc\s+transfer|co[\s-]*applicant|zero\s+down\s+payment|"
+    r"compare\s+(?:emi|tenure|options?)|what\s+if|farak|difference\s+between|"
+    r"what\s+car\s+(?:can\s+i|fits?)|how\s+much\s+(?:loan|car)\s+can\s+i\s+(?:get|afford)|"
+    r"reverse\s+emi|afford(?:ability|able)?|"
     r"final\s+offer|approve\s+my\s+loan|can\s+you\s+approve|approval\s+time|"
     r"how\s+does\s+(?:car\s+)?(?:loan|financing)\s+work|"
     r"what\s+is\s+(?:emi|down\s+payment|tenure|loan\s+amount|interest)|"
@@ -180,6 +199,15 @@ def classify_route(
     if _DOCUMENT_INTENT_PATTERN.search(text):
         return "documents", "document_guidance"
 
+    if len(extract_car_models(text)) >= 2 or _CAR_COMPARE_PATTERN.search(text):
+        return "finance", "car_comparison"
+
+    if _ELIGIBILITY_QUERY_PATTERN.search(text):
+        return "finance", "eligibility_check"
+
+    if "target_monthly_emi_inr" in extracted_fields:
+        return "finance", "reverse_emi"
+
     if _FINANCE_CONCEPT_PATTERN.search(text):
         return "finance", "finance_explanation"
 
@@ -187,10 +215,10 @@ def classify_route(
     if "preferred_lender" in extracted_fields:
         return "documents", "document_guidance"
 
-    # If the customer gave tenure or an interest rate right after a finance turn,
-    # re-run the finance node so the EMI calculator updates immediately.
-    if prev_stage == "finance_explanation" and any(
-        f in extracted_fields for f in ("tenure_months", "quoted_interest_rate_pct", "down_payment_inr")
+    # Whenever tenure or interest rate is updated (or down payment right after finance),
+    # route straight to finance so the 10% illustrative EMI & interest recalculate immediately.
+    if any(f in extracted_fields for f in ("tenure_months", "quoted_interest_rate_pct")) or (
+        prev_stage == "finance_explanation" and "down_payment_inr" in extracted_fields
     ):
         return "finance", "emi_recalculation"
 
@@ -315,6 +343,31 @@ def route_turn_node(state: ConversationState) -> ConversationState:
         prior_frustrated + 1 if tone_result.tone == "frustrated" else prior_frustrated
     )
     updated_call["offer_human_from_tone"] = tone_result.should_offer_human
+
+    mentioned_models = extract_car_models(user_text)
+    if len(mentioned_models) >= 2:
+        updated_call["compared_car_models"] = mentioned_models
+    elif intent != "car_comparison":
+        updated_call["compared_car_models"] = []
+
+    # Confused customer who already picked a car -> offer a neutral car-to-car EMI comparison
+    if (
+        tone_result.tone == "confused"
+        and updated_customer.get("car_model")
+        and route != "escalation"
+        and intent
+        not in (
+            "credential_safety_refusal",
+            "prompt_injection_refusal",
+            "out_of_scope_redirect",
+            "revoke_document_consent",
+        )
+        and not str(intent).startswith("consent")
+    ):
+        route = "finance"
+        intent = "car_comparison"
+        updated_call["intent"] = intent
+        updated_call["stage"] = _ROUTE_TO_STAGE[route]
     logger.info(
         f"[Tone] detected={tone_result.tone} confidence={tone_result.confidence:.2f} "
         f"signals={list(tone_result.signals)} frustrated_turns={updated_call['frustrated_turns']}"

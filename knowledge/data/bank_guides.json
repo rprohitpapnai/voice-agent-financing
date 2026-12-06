@@ -279,5 +279,199 @@
     "approval_status": "approved",
     "last_reviewed_date": "2026-12-01",
     "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-bob",
+    "bank_name": "Bank of Baroda",
+    "aliases": ["bob", "bank of baroda", "baroda", "bob world"],
+    "official_domain": "bankofbaroda.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "bob World Mobile App (Statement & Passbook)",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official bob World mobile app and sign in directly using your MPIN or biometric login.",
+          "Tap Passbook or View All Accounts on the home screen and select your savings or current account.",
+          "Tap Request Statement or View Statement, choose the required 3-month or 6-month date range, and select PDF format.",
+          "Tap Download or Email Statement to save the PDF to your phone."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Baroda Connect Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.bobibanking.com",
+        "steps": [
+          "Log in directly on the official Baroda Connect portal at bobibanking.com.",
+          "Go to Accounts, select Operative Accounts, and click Account Statement.",
+          "Choose your account and date range, then download the statement in PDF format."
+        ]
+      },
+      {
+        "channel": "branch_passbook",
+        "label": "Bank of Baroda Branch Passbook or Stamped Statement",
+        "document_type": "physical_passbook",
+        "official_url": null,
+        "steps": [
+          "Visit your nearest Bank of Baroda branch or self-service passbook kiosk with your passbook and ID.",
+          "Ask for a passbook update or a stamped account statement covering the required months."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official bob World app or bobibanking.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-canara",
+    "bank_name": "Canara Bank",
+    "aliases": ["canara", "canara bank", "canara ai1"],
+    "official_domain": "canarabank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "Canara ai1 Mobile Banking App",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official Canara ai1 app and sign in directly.",
+          "Tap ePassbook or Accounts, pick your account, choose the required date range, and download the PDF statement."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Canara Bank NetBanking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://netbanking.canarabank.in",
+        "steps": [
+          "Log in directly on netbanking.canarabank.in, open Accounts, select Account Statement for your date range, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official Canara ai1 app or netbanking.canarabank.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-idfc",
+    "bank_name": "IDFC First Bank",
+    "aliases": ["idfc", "idfc first", "idfc first bank"],
+    "official_domain": "idfcfirstbank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "IDFC FIRST Bank Mobile App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official IDFC FIRST Bank mobile app and sign in directly.",
+          "Tap Accounts, select Statements, choose the required date range, and download the statement as a PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "IDFC FIRST NetBanking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://my.idfcfirstbank.com",
+        "steps": [
+          "Log in directly on my.idfcfirstbank.com, open Accounts, select Account Statement, pick your dates, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official IDFC FIRST Bank app or my.idfcfirstbank.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-indusind",
+    "bank_name": "IndusInd Bank",
+    "aliases": ["indusind", "indusind bank", "indie"],
+    "official_domain": "indusind.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "IndusMobile / INDIE App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official IndusMobile or INDIE app and sign in directly.",
+          "Go to Accounts, tap Account Statement, choose the required months, and download or email the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "IndusNet Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://indusnet.indusind.com",
+        "steps": [
+          "Log in directly on indusnet.indusind.com, open My Accounts, select Account Statement for the required dates, and download as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official IndusInd app or indusnet.indusind.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-yes",
+    "bank_name": "Yes Bank",
+    "aliases": ["yes bank", "iris by yes bank"],
+    "official_domain": "yesbank.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "iris by YES BANK Mobile App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official iris by YES BANK app and sign in directly.",
+          "Tap Accounts, open Account Statement, pick the required date range, and download the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "YES Online NetBanking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://yesonline.yesbank.co.in",
+        "steps": [
+          "Log in directly on yesonline.yesbank.co.in, open Accounts, choose View/Download Statement, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official iris by YES BANK app or yesonline.yesbank.co.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
   }
 ]

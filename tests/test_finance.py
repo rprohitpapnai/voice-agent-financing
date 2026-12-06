@@ -229,5 +229,89 @@ class TestBankPortalGuidance(unittest.TestCase):
         self.assertIsNone(service.get_bank_guide("Draft Bank"))
 
 
+class TestReverseEMIAndNeutralComparison(unittest.IsolatedAsyncioTestCase):
+    def test_reverse_emi_is_exact_inverse_of_forward_emi(self) -> None:
+        from services.finance_calculator import (
+            calculate_affordable_budget,
+            calculate_emi,
+            compare_emi_by_tenures,
+        )
+
+        # Forward EMI for ₹6,00,000 @ 10% for 60 months is ₹12,748
+        fwd = calculate_emi(principal_inr=600_000, annual_interest_rate_pct=10.0, tenure_months=60)
+        rev = calculate_affordable_budget(
+            target_monthly_emi_inr=fwd.monthly_emi_inr,
+            down_payment_inr=150_000,
+            annual_interest_rate_pct=10.0,
+            tenure_months=60,
+        )
+        self.assertAlmostEqual(rev.max_loan_amount_inr, 600_000, delta=200)
+        self.assertAlmostEqual(rev.indicative_car_budget_inr, 750_000, delta=200)
+
+        # Neutral 3-year vs 5-year comparison
+        comp = compare_emi_by_tenures(
+            vehicle_price_inr=800_000,
+            down_payment_inr=200_000,
+            tenures_months=(36, 60),
+            annual_interest_rate_pct=10.0,
+        )
+        self.assertEqual(len(comp.options), 2)
+        self.assertGreater(comp.options[0].monthly_emi_inr, comp.options[1].monthly_emi_inr)
+        self.assertLess(comp.options[0].total_interest_inr, comp.options[1].total_interest_inr)
+        summary = comp.to_neutral_spoken_summary()
+        self.assertIn("3 years", summary)
+        self.assertIn("5 years", summary)
+        self.assertNotIn("you should choose", summary.lower())
+
+    async def test_workflow_handles_reverse_emi_and_neutral_comparison(self) -> None:
+        from graph.workflow import VoiceWorkflow
+
+        captured: list[str] = []
+
+        class _CapGen:
+            async def agenerate(self, *, system_instruction: str, state, node_instruction: str) -> str:
+                captured.append(node_instruction)
+                return "Here is the neutral illustrative estimate."
+
+        wf = VoiceWorkflow(
+            system_prompt="You are a Cars Twenty Four financing assistant.",
+            generator=_CapGen(),
+        )
+
+        # 1. Reverse-EMI query
+        s_rev = await wf.ainvoke_turn(
+            "rev-sess-1", "I can pay 15,000 per month, what car budget fits?"
+        )
+        self.assertEqual(s_rev["route"], "finance")
+        self.assertIsNotNone(s_rev["call"]["last_reverse_emi"])
+        self.assertIn("REVERSE-EMI", captured[-1])
+        self.assertIn("NEUTRAL", captured[-1])
+
+        # 2. Forward EMI + neutral tenure comparison
+        s_cmp = await wf.ainvoke_turn(
+            "cmp-sess-1", "Compare EMI for 8 lakh car with 2 lakh down payment for 3 vs 5 years"
+        )
+        self.assertEqual(s_cmp["route"], "finance")
+        comp_state = s_cmp["call"]["last_emi_comparison"]
+        self.assertIsNotNone(comp_state)
+        self.assertEqual([o["tenure_months"] for o in comp_state["options"]], [36, 60])
+        self.assertIn("NEUTRAL", captured[-1])
+
+        # 3. Follow-up tenure ("for 6 years") immediately recalculates at 10% illustrative rate
+        s_6yr = await wf.ainvoke_turn("cmp-sess-1", "Tell me for 6 years")
+        self.assertEqual(s_6yr["route"], "finance")
+        self.assertIsNotNone(s_6yr["call"]["last_emi_calculation"])
+        self.assertEqual(s_6yr["call"]["last_emi_calculation"]["tenure_months"], 72)
+        self.assertEqual(s_6yr["call"]["last_emi_calculation"]["annual_interest_rate_pct"], 10.0)
+        self.assertIn("10% per year", captured[-1])
+
+        # 4. Eligibility question triggers optional existing-EMI & income check
+        s_elig = await wf.ainvoke_turn("cmp-sess-1", "Am I eligible for this loan?")
+        self.assertEqual(s_elig["route"], "finance")
+        self.assertEqual(s_elig["call"]["intent"], "eligibility_check")
+        self.assertIn("ELIGIBILITY CHECK GUIDANCE", captured[-1])
+        self.assertIn("running monthly EMIs", captured[-1])
+
+
 if __name__ == "__main__":
     unittest.main()
