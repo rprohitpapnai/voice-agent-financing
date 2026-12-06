@@ -138,14 +138,19 @@ class LangGraphLLMProcessor(FrameProcessor):
             )
             checklist = call_ctx.get("document_checklist")
             checklist_id = checklist.get("policy_id") if isinstance(checklist, dict) else None
+            upload_url = call_ctx.get("upload_link_url")
             logger.info(
                 f"[LangGraph] session={self._session_id} route={result.get('route')} "
                 f"stage={call_ctx.get('stage')} pending={call_ctx.get('pending_task')} "
                 f"repair={call_ctx.get('repair_event')} extracted={extracted} "
                 f"emi={emi_summary} faqs={call_ctx.get('retrieved_faq_ids')} "
                 f"checklist={checklist_id} bank_guide={call_ctx.get('bank_guide_used')} "
+                f"consent={call_ctx.get('consent_status')} "
+                f"refs={list((call_ctx.get('document_refs') or {}).keys())} "
                 f"elapsed={elapsed:.3f}s"
             )
+            if upload_url and call_ctx.get("consent_status") == "granted":
+                logger.info(f"[SecureUploadLink] Open in browser: {upload_url}")
 
             if response_text:
                 text_frame = LLMTextFrame(text=response_text)

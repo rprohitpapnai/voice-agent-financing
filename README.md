@@ -24,8 +24,24 @@ Real-time voice assistant for CARS24 that helps customers understand used-car fi
 
 ### Phase 4 — Customer Context, Dynamic Question Engine & Lender Document Checklists
 - **Configurable Dynamic Question Engine (`services/question_engine.py`):** Declarative `FieldRule`s with stage targeting, dependencies, approved "why needed" explanations, max clarification attempts, and graceful decline/uncertainty handling.
-- **Lender & Category-Specific Document Checklists (`services/document_checklist.py`, `knowledge/data/lender_checklists.json`):** Metadata-checked, approved sample policies across **Partner Bank A**, **Partner NBFC B**, and **HDFC Used Car Loan** for `salaried` and `self_employed` customers (varying statement periods: 3, 6, and 12 months) with live per-document status tracking (`requested` → `customer_downloading` → ready for Phase 5 upload tracking).
+- **Lender & Category-Specific Document Checklists (`services/document_checklist.py`, `knowledge/data/lender_checklists.json`):** Metadata-checked, approved sample policies across **Partner Bank A**, **Partner NBFC B**, and **HDFC Used Car Loan** for `salaried` and `self_employed` customers (varying statement periods: 3, 6, and 12 months) with live per-document status tracking.
 - **Conversation Repair:** Handles *"Why do you need that?"*, *"Can you repeat?"*, *"I don't know yet"*, explicit refusals, and repeated unclear answers without looping.
+
+### Phase 5 — Document Assistance (Consent, Secure Upload Portal & File Validation)
+- **Consent & Redacted Audit Trail (`services/consent.py`):** Enforces explicit verbal consent before issuing an upload link, supports immediate consent withdrawal/revocation, and scrubs PAN/Aadhaar/account-number/secret patterns from audit metadata.
+- **File Validation (`services/document_validation.py`):** Checks extension + magic bytes (PDF/JPG/PNG), size bounds, PDF encryption/truncation, image readability, and malware-scan hook (EICAR signature test), returning customer-friendly messages.
+- **Secure Upload Vault & Local Web UI (`integrations/upload_service.py`, `app/upload_routes.py`, `app/dependencies.py`):** Tokenised upload portal served at `http://localhost:7860/upload/<token>` alongside the voice client. Stores files in a gitignored `.local_uploads/` vault (never in conversation state or prompts), deletes them immediately on consent revocation, and syncs receipt/validation statuses live into the voice workflow.
+
+### Phase 6 — Human Handoff, Callback/Resume, Monitoring & Adversarial Tests
+- **Human Handoff & Callback/Resume (`services/handoff.py`, `graph/nodes/escalation.py`):** Full Blueprint Section 14 handoff packages (goal, redacted summary, confirmed facts with provenance, pending actions, document statuses/refs, consent status, escalation reason) covering explicit human requests, disputes/complaints, suspected fraud, out-of-authority demands, busy/callback scheduling, pause, and dropped-call resume (`aresume_session`).
+- **Redacted Observability & Prompt-Injection Defense (`services/observability.py`):** Records per-turn redacted traces (scrubbing PAN, Aadhaar, account numbers, phone/email, and secrets), blocks prompt-injection / policy-override directives, and computes evaluation metrics.
+- **Local Monitoring Endpoints (`app/monitoring_routes.py`):** Read-only JSON views at `http://localhost:7860/handoffs`, `http://localhost:7860/traces`, and `http://localhost:7860/metrics/eval`.
+
+### Phase 7 — Production Integrations & Readiness Scaffolding
+- **Relational Persistence (`database/models.py`, `database/repositories.py`):** Parameterized SQLite/PostgreSQL-compatible schema for sessions, customer provenance, consent records, metadata-only document refs, redacted handoffs, and audit events (zero raw document bytes, zero LLM SQL access).
+- **Telephony Transport Support (`voice/telephony.py`):** Exotel and Twilio Media Stream transport factories wired alongside WebRTC (`python bot.py -t exotel` / `-t twilio` / `-t webrtc`) with caller-ID hashing and call metadata extraction.
+- **Narrow Lender API & Compliance-Gated Account Aggregator (`integrations/lender_api.py`, `integrations/account_aggregator.py`):** Permission-checked sandbox lender API adapter (`is_live_offer=False`) and feature-gated RBI Account Aggregator client (`AA_ENABLED=false` by default until formal compliance sign-off).
+- **Standalone FastAPI Backend (`app/main.py`) & Sign-Off Checklist (`PRODUCTION_READINESS.md`):** Health/readiness probe (`/health`), lender product & permission-checked application status APIs, plus stakeholder sign-off checklist.
 
 ### Project Layout
 

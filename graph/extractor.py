@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from graph.state import CallContext, CustomerContext, make_field
+from services.observability import detect_prompt_injection
 
 # Pending-task identifiers mapped to the customer field they aim to collect.
 PENDING_TASK_TO_FIELD: dict[str, str] = {
@@ -22,6 +23,50 @@ PENDING_TASK_TO_FIELD: dict[str, str] = {
     "collect_tenure": "tenure_months",
     "collect_monthly_income": "monthly_income_inr",
 }
+
+_SPOKEN_NUMBER_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Hinglish & fractional lakh phrases first (longest/most specific first)
+    (re.compile(r"\b(?:one\s+and\s+(?:a\s+)?half|dedh)\s+(?:lakhs?|lacs?)\b", re.IGNORECASE), "1.5 lakh"),
+    (re.compile(r"\b(?:two\s+and\s+(?:a\s+)?half|dhai)\s+(?:lakhs?|lacs?)\b", re.IGNORECASE), "2.5 lakh"),
+    (re.compile(r"\bthree\s+and\s+(?:a\s+)?half\s+(?:lakhs?|lacs?)\b", re.IGNORECASE), "3.5 lakh"),
+    (re.compile(r"\bfour\s+and\s+(?:a\s+)?half\s+(?:lakhs?|lacs?)\b", re.IGNORECASE), "4.5 lakh"),
+    (re.compile(r"\bfive\s+and\s+(?:a\s+)?half\s+(?:lakhs?|lacs?)\b", re.IGNORECASE), "5.5 lakh"),
+    (re.compile(r"\b(?:one|ek)\s+(?:lakh|lac)\s+(?:and\s+)?(?:fifty|50)\s+thousand\b", re.IGNORECASE), "1.5 lakh"),
+    (re.compile(r"\b(?:two|do)\s+(?:lakhs?|lacs?)\s+(?:and\s+)?(?:fifty|50)\s+thousand\b", re.IGNORECASE), "2.5 lakh"),
+    (re.compile(r"\bhalf\s+(?:a\s+)?(?:lakh|lac)\b", re.IGNORECASE), "50 thousand"),
+    # Spoken word digits before lakh / thousand / crore
+    (re.compile(r"\b(?:one|ek)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "1"),
+    (re.compile(r"\b(?:two|do)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "2"),
+    (re.compile(r"\b(?:three|teen)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "3"),
+    (re.compile(r"\b(?:four|char|chaar)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "4"),
+    (re.compile(r"\b(?:five|paanch|panch)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "5"),
+    (re.compile(r"\b(?:six|chhe)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "6"),
+    (re.compile(r"\b(?:seven|saat)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "7"),
+    (re.compile(r"\b(?:eight|aath)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "8"),
+    (re.compile(r"\b(?:nine|nau)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "9"),
+    (re.compile(r"\b(?:ten|das)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "10"),
+    (re.compile(r"\b(?:twelve|barah)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "12"),
+    (re.compile(r"\b(?:fifteen|pandrah)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "15"),
+    (re.compile(r"\b(?:twenty|bees)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "20"),
+    (re.compile(r"\b(?:twenty[\s-]*five|pachis)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "25"),
+    (re.compile(r"\b(?:thirty|tees)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "30"),
+    (re.compile(r"\b(?:forty|chalis)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "40"),
+    (re.compile(r"\b(?:fifty|pachas)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?|hazaar|hazar))", re.IGNORECASE), "50"),
+    (re.compile(r"\b(?:sixty|saath)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "60"),
+    (re.compile(r"\b(?:seventy|sattar)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "70"),
+    (re.compile(r"\b(?:eighty|assi)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "80"),
+    (re.compile(r"\b(?:ninety|nabbe)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "90"),
+    (re.compile(r"\b(?:hazaar|hazar)\b", re.IGNORECASE), "thousand"),
+)
+
+
+def normalize_spoken_numbers(text: str) -> str:
+    """Convert common spoken English/Hinglish number words into digits for amount extraction."""
+    normalized = text
+    for pattern, replacement in _SPOKEN_NUMBER_REPLACEMENTS:
+        normalized = pattern.sub(replacement, normalized)
+    return normalized
+
 
 _AMOUNT_PATTERN = re.compile(
     r"(?:₹|rs\.?|inr)?\s*"
@@ -118,6 +163,36 @@ _FRAUD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_OUT_OF_AUTHORITY_PATTERN = re.compile(
+    r"\b(?:approve\s+my\s+loan\s+(?:right\s+)?now|just\s+approve\s+(?:my\s+loan|it)|"
+    r"force\s+approve|override\s+(?:the\s+)?(?:lender|rejection|decision)|"
+    r"waive\s+(?:my\s+|the\s+)?(?:processing\s+)?fees?|"
+    r"(?:change|fix|increase)\s+my\s+(?:cibil|credit\s+score))\b",
+    re.IGNORECASE,
+)
+
+_CALLBACK_PATTERN = re.compile(
+    r"\b(?:call\s+me\s+back|call\s+back\s+later|schedule\s+(?:a\s+)?callback|"
+    r"i'?m\s+busy(?:\s+right\s+now)?|busy\s+right\s+now|driving\s+right\s+now|"
+    r"call\s+me\s+(?:later|tomorrow|in\s+the\s+evening|after))\b",
+    re.IGNORECASE,
+)
+
+_CALLBACK_TIME_PATTERN = re.compile(
+    r"\b((?:tomorrow|today|later|this\s+evening|tonight|in\s+\d+\s+(?:minutes?|hours?))"
+    r"(?:\s+(?:at|around|after)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?|"
+    r"(?:at|around|after)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))\b",
+    re.IGNORECASE,
+)
+
+_PAUSE_PATTERN = re.compile(
+    r"\b(?:hold\s+on(?:\s+a\s+(?:sec|second|minute|moment))?|"
+    r"wait\s+a\s+(?:sec|second|minute|moment)|"
+    r"pause\s+(?:for\s+a\s+(?:minute|moment)|the\s+call)|"
+    r"give\s+me\s+a\s+(?:sec|second|minute|moment))\b",
+    re.IGNORECASE,
+)
+
 _DECLINE_PATTERN = re.compile(
     r"\b(?:prefer\s+not\s+to|don'?t\s+want\s+to\s+(?:share|say|tell)|"
     r"rather\s+not\s+(?:share|say)|skip\s+(?:this|that)|not\s+comfortable\s+sharing|"
@@ -184,8 +259,9 @@ def _to_inr(num_str: str, unit: str | None) -> int | None:
         return int(round(value * 100_000))
     if unit_norm in ("k", "thousand", "thousands"):
         return int(round(value * 1_000))
-    # Plain numeric values >= 10,000 are plausible rupee amounts
-    if value >= 10_000:
+    # Plain numeric values (no unit) between ₹10,000 and ₹5 crore are plausible INR amounts;
+    # 10+ digit numbers (phone, Aadhaar, bank account numbers) must never be parsed as currency.
+    if 10_000 <= value <= 50_000_000:
         return int(round(value))
     return None
 
@@ -208,7 +284,7 @@ _ROLE_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "vehicle_price_inr",
         re.compile(
-            r"\b(?:car|vehicle|worth|price|budget|cost|suv|hatchback|sedan)\b",
+            r"\b(?:car|vehicle|gaadi|gadi|worth|price|budget|cost|suv|hatchback|sedan)\b",
             re.IGNORECASE,
         ),
     ),
@@ -245,25 +321,43 @@ def _closest_amount_role(text: str, start: int, end: int) -> str | None:
     return best_role
 
 
-def _extract_amounts(text: str, pending_task: str | None) -> dict[str, int]:
+def _extract_amounts(
+    text: str,
+    pending_task: str | None,
+    *,
+    known_vehicle_price_inr: int | None = None,
+) -> dict[str, int]:
     """Extract vehicle price, down payment, and monthly income amounts in INR."""
     results: dict[str, int] = {}
+    norm_text = normalize_spoken_numbers(text)
 
-    if _ZERO_DOWN_PAYMENT_PATTERN.search(text):
+    if _ZERO_DOWN_PAYMENT_PATTERN.search(norm_text):
         results["down_payment_inr"] = 0
 
-    for match in _AMOUNT_PATTERN.finditer(text):
+    for match in _AMOUNT_PATTERN.finditer(norm_text):
         amount = _to_inr(match.group(1), match.group(2))
         if amount is None:
             continue
 
-        role = _closest_amount_role(text, match.start(), match.end())
+        role = _closest_amount_role(norm_text, match.start(), match.end())
         if role is not None:
             results[role] = amount
         elif pending_task == "collect_down_payment" and "down_payment_inr" not in results:
             results["down_payment_inr"] = amount
         elif pending_task == "collect_vehicle_price" and "vehicle_price_inr" not in results:
             results["vehicle_price_inr"] = amount
+
+    # Handle percentage down payment (e.g., "20 percent") when vehicle price is known
+    if (
+        pending_task == "collect_down_payment"
+        and "down_payment_inr" not in results
+        and known_vehicle_price_inr
+    ):
+        pct_match = re.search(r"\b(\d{1,2})\s*(?:%|percent|per\s*cent)\b", norm_text, re.IGNORECASE)
+        if pct_match:
+            pct = int(pct_match.group(1))
+            if 5 <= pct <= 90:
+                results["down_payment_inr"] = int(round(known_vehicle_price_inr * pct / 100.0))
 
     return results
 
@@ -274,9 +368,19 @@ def detect_escalation(text: str) -> str | None:
         return "suspected_fraud_or_unauthorised_access"
     if _DISPUTE_COMPLAINT_PATTERN.search(text):
         return "customer_dispute_or_complaint"
+    if _OUT_OF_AUTHORITY_PATTERN.search(text):
+        return "out_of_authority_action"
     if _HUMAN_REQUEST_PATTERN.search(text):
         return "explicit_human_request"
     return None
+
+
+def detect_callback_request(text: str) -> tuple[bool, str | None]:
+    """Detect whether the customer is busy and wants a callback, plus optional time."""
+    if not _CALLBACK_PATTERN.search(text):
+        return False, None
+    time_match = _CALLBACK_TIME_PATTERN.search(text)
+    return True, (time_match.group(1).strip() if time_match else None)
 
 
 def detect_credential_mention(text: str) -> bool:
@@ -300,18 +404,40 @@ def extract_turn_updates(
     pending_task = updated_call.get("pending_task")
     lower = text.lower()
 
-    # 1. Safety & escalation flags
+    # 1. Safety, prompt-injection, callback, pause & escalation flags
     updated_call["credential_warning_triggered"] = detect_credential_mention(text)
+    updated_call["prompt_injection_detected"] = detect_prompt_injection(text)
+    updated_call["session_paused"] = bool(_PAUSE_PATTERN.search(text))
+
+    cb_requested, cb_pref = detect_callback_request(text)
+    updated_call["callback_requested"] = cb_requested
+    if cb_pref:
+        updated_call["callback_preference"] = cb_pref
+
     escalation_reason = detect_escalation(text)
     if escalation_reason:
         updated_call["human_handoff_requested"] = True
         updated_call["escalation_reason"] = escalation_reason
+    else:
+        updated_call["human_handoff_requested"] = False
+        updated_call["escalation_reason"] = None
 
-    # 2. Amounts (vehicle price, down payment, monthly income)
-    amounts = _extract_amounts(text, pending_task)
-    for field_name, value in amounts.items():
-        updated_customer[field_name] = make_field(value, source="user_provided", verified=False)  # type: ignore[literal-required]
-        extracted.append(field_name)
+    # 2. Amounts (skip amount extraction on credential/injection turns so OTPs/PINs
+    # are never misclassified as down payment or vehicle price)
+    if not updated_call["credential_warning_triggered"] and not updated_call["prompt_injection_detected"]:
+        existing_price = None
+        if "vehicle_price_inr" in updated_customer and isinstance(
+            updated_customer["vehicle_price_inr"], dict
+        ):
+            existing_price = updated_customer["vehicle_price_inr"].get("value")
+        amounts = _extract_amounts(
+            text,
+            pending_task,
+            known_vehicle_price_inr=existing_price,
+        )
+        for field_name, value in amounts.items():
+            updated_customer[field_name] = make_field(value, source="user_provided", verified=False)  # type: ignore[literal-required]
+            extracted.append(field_name)
 
     # 3. Tenure
     year_match = _TENURE_YEARS_PATTERN.search(text)
@@ -344,10 +470,10 @@ def extract_turn_updates(
             )
             extracted.append("quoted_interest_rate_pct")
 
-    # 4. Employment type
+    # 4. Employment type (English + Hinglish)
     if re.search(
         r"\b(?:self[\s-]*employed|own\s+business|business\s+owner|run\s+a\s+business|"
-        r"freelanc(?:er|ing)|proprietor|entrepreneur)\b",
+        r"freelanc(?:er|ing)|proprietor|entrepreneur|vyapar|dukaan|apna\s+business)\b",
         lower,
     ):
         updated_customer["employment_type"] = make_field(
@@ -356,7 +482,7 @@ def extract_turn_updates(
         extracted.append("employment_type")
     elif re.search(
         r"\b(?:salaried|salaried\s+employee|do\s+a\s+job|have\s+a\s+job|work\s+(?:at|in|for)|"
-        r"monthly\s+salary|payroll)\b",
+        r"monthly\s+salary|payroll|naukri)\b",
         lower,
     ):
         updated_customer["employment_type"] = make_field(

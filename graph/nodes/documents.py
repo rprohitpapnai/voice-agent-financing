@@ -1,4 +1,4 @@
-"""Documents node: dynamic lender checklists, repair handling & bank statement/passbook guidance."""
+"""Documents node: checklists, bank guidance, consent, secure upload & live status (Phases 3-5)."""
 
 from __future__ import annotations
 
@@ -7,15 +7,17 @@ import re
 from graph.extractor import pending_task_resume_hint
 from graph.nodes.llm_helper import ResponseGenerator
 from graph.state import ConversationState, get_field_value
+from integrations.upload_service import SecureUploadService, UploadedDocumentRecord
 from knowledge.retrieval import FinanceKnowledgeRetriever
-from services.document_checklist import DocumentChecklistEngine
+from services.consent import ConsentAuditService
+from services.document_checklist import DocumentChecklistEngine, GeneratedChecklist
 from services.portal_guidance import BankPortalGuidanceService
 from services.question_engine import QuestionEngine, RepairEvent
 
 _STATEMENT_OR_PASSBOOK_RE = re.compile(
     r"\b(?:bank\s+statement|account\s+statement|statement|passbook|"
     r"e[\s-]*passbook|mpassbook|download|how\s+(?:do\s+i|to|can\s+i)\s+get|"
-    r"bank\s+app|net\s*banking|portal|pdf)\b",
+    r"bank\s+app|net\s*banking|portal)\b",
     re.IGNORECASE,
 )
 
@@ -23,6 +25,109 @@ _PASSBOOK_FOCUS_RE = re.compile(
     r"\b(?:passbook|e[\s-]*passbook|mpassbook)\b",
     re.IGNORECASE,
 )
+
+
+def _sync_uploads_into_checklist(
+    *,
+    checklist: GeneratedChecklist | None,
+    records: dict[str, UploadedDocumentRecord],
+    checklist_engine: DocumentChecklistEngine,
+) -> tuple[GeneratedChecklist | None, dict[str, str]]:
+    """Sync latest metadata-only upload statuses into the active checklist."""
+    refs: dict[str, str] = {
+        doc_id: rec.document_ref for doc_id, rec in records.items()
+    }
+    if checklist is None or not records:
+        return checklist, refs
+
+    updated = checklist
+    valid_ids = {item["doc_id"] for item in updated["items"]}
+    for doc_id, rec in records.items():
+        if doc_id in valid_ids:
+            updated = checklist_engine.update_item_status(updated, doc_id, rec.status)
+    return updated, refs
+
+
+def _mark_checklist_upload_pending(
+    checklist: GeneratedChecklist | None,
+    checklist_engine: DocumentChecklistEngine,
+) -> GeneratedChecklist | None:
+    """Move requested/downloading items to upload_pending once a link is issued."""
+    if checklist is None:
+        return None
+    updated = checklist
+    for item in checklist["items"]:
+        if item["status"] in ("not_requested", "requested", "customer_downloading"):
+            updated = checklist_engine.update_item_status(
+                updated, item["doc_id"], "upload_pending"
+            )
+    return updated
+
+
+def _build_status_summary_directive(
+    *,
+    checklist: GeneratedChecklist | None,
+    records: dict[str, UploadedDocumentRecord],
+    upload_url: str | None,
+) -> str:
+    """Create a grounded, customer-friendly receipt & validation status directive."""
+    if not records:
+        if upload_url:
+            return (
+                "No documents have been uploaded yet for this session. "
+                "Let the customer know you have not received any files yet, remind them "
+                "to upload their documents through the secure upload link, and offer to "
+                "check again once they submit."
+            )
+        return (
+            "No documents have been uploaded yet and no secure upload link has been "
+            "issued yet. Ask if they would like you to generate a secure upload link "
+            "after confirming their consent."
+        )
+
+    validated: list[str] = []
+    rejected: list[str] = []
+    human_review: list[str] = []
+
+    for rec in records.values():
+        if rec.status == "validated":
+            validated.append(f"{rec.doc_name} (Ref {rec.document_ref})")
+        elif rec.status == "rejected":
+            rejected.append(f"{rec.doc_name}: {rec.customer_message}")
+        elif rec.status == "human_review_required":
+            human_review.append(f"{rec.doc_name}: {rec.customer_message}")
+
+    pending_required: list[str] = []
+    if checklist:
+        for item in checklist["items"]:
+            if item["required"] and item["status"] not in ("validated", "uploaded"):
+                if item["doc_id"] not in records:
+                    pending_required.append(item["name"])
+
+    lines = ["=== LIVE DOCUMENT UPLOAD & VALIDATION STATUS ==="]
+    if validated:
+        lines.append(
+            "Received and passed basic format/readability checks (final lender review still applies): "
+            + "; ".join(validated)
+        )
+    if rejected:
+        lines.append(
+            "Needs re-upload (explain clearly and politely): " + "; ".join(rejected)
+        )
+    if human_review:
+        lines.append(
+            "Flagged for human review (explain politely and offer a CARS24 human representative): "
+            + "; ".join(human_review)
+        )
+    if pending_required:
+        lines.append("Required documents still pending upload: " + ", ".join(pending_required))
+    elif validated and not rejected and not human_review:
+        lines.append(
+            "All required checklist documents have been received and passed initial checks! "
+            "Explain the next step (sharing with the lender for review) without implying approval."
+        )
+
+    return "\n".join(lines)
 
 
 def make_documents_node(
@@ -33,12 +138,15 @@ def make_documents_node(
     portal_guidance: BankPortalGuidanceService,
     checklist_engine: DocumentChecklistEngine,
     question_engine: QuestionEngine,
+    consent_service: ConsentAuditService,
+    upload_service: SecureUploadService,
 ):
-    """Build the Phase 4 dynamic document-checklist & bank-retrieval guidance node."""
+    """Build the Phase 3–5 document-checklist, bank-guidance, consent & upload node."""
 
     async def documents_node(state: ConversationState) -> ConversationState:
         call = dict(state.get("call") or {})
         customer = state.get("customer") or {}
+        session_id = state.get("session_id") or "default-session"
         user_text = (state.get("latest_user_message") or "").strip()
         intent = call.get("intent", "document_guidance")
 
@@ -54,7 +162,29 @@ def make_documents_node(
         repair_target_task = call.get("repair_target_task")
         target_rule = question_engine.get_rule_by_task(repair_target_task)
 
-        # 1. Retrieve approved document FAQs
+        # Refresh dynamic checklist whenever both employment_type and preferred_lender are known
+        active_checklist: GeneratedChecklist | None = call.get("document_checklist")  # type: ignore[assignment]
+        if employment and preferred_lender:
+            generated = checklist_engine.generate_checklist(
+                lender_name=preferred_lender,
+                customer_category=employment,
+                existing_checklist=active_checklist,
+            )
+            if generated is not None:
+                active_checklist = generated
+
+        # Always sync live metadata-only upload statuses from SecureUploadService
+        upload_records = upload_service.get_session_document_records(session_id)
+        active_checklist, doc_refs = _sync_uploads_into_checklist(
+            checklist=active_checklist,
+            records=upload_records,
+            checklist_engine=checklist_engine,
+        )
+        if active_checklist is not None:
+            call["document_checklist"] = active_checklist
+        call["document_refs"] = doc_refs
+
+        # Retrieve approved document FAQs
         faq_matches = faq_retriever.retrieve(
             user_text,
             top_k=2,
@@ -70,7 +200,169 @@ def make_documents_node(
             "Never ask for bank passwords, PINs, CVV, or OTPs.",
         ]
 
-        # 2. Handle conversation repair (ask_why / repeat_request / clarification limit)
+        # === PHASE 5A: Consent withdrawal / revocation ===
+        if intent == "revoke_document_consent":
+            consent_service.revoke_consent(session_id=session_id)
+            upload_service.revoke_session_uploads(session_id)
+            call["consent_status"] = "revoked"
+            call["upload_link_url"] = None
+            call["upload_token"] = None
+            call["document_refs"] = {}
+            call["pending_task"] = None
+            notes.append(
+                "Confirm clearly and respectfully that the customer's consent has been withdrawn, "
+                "their secure upload link has been deactivated, and any locally uploaded files for "
+                "this session have been removed. Let them know you can still answer general "
+                "financing questions or connect them with a human representative."
+            )
+            response = await generator.agenerate(
+                system_instruction=system_prompt,
+                state=state,
+                node_instruction="\n".join(notes),
+            )
+            call["last_question_asked"] = response
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # === PHASE 5B: Explicit consent granted -> issue secure upload link ===
+        if intent == "grant_document_consent":
+            scope = (
+                [i["doc_id"] for i in active_checklist["items"]]
+                if active_checklist
+                else ["financing_documents"]
+            )
+            consent_service.grant_consent(session_id=session_id, scope=scope)
+            upload_session, upload_url = upload_service.create_upload_session(
+                session_id=session_id,
+                checklist=active_checklist,
+            )
+            active_checklist = _mark_checklist_upload_pending(
+                active_checklist, checklist_engine
+            )
+            if active_checklist is not None:
+                call["document_checklist"] = active_checklist
+            call["consent_status"] = "granted"
+            call["upload_link_url"] = upload_url
+            call["upload_token"] = upload_session.token
+            call["pending_task"] = None
+            notes.append(
+                "Thank the customer for confirming their consent. Inform them that their "
+                "approved secure document upload link is now active and ready to use "
+                "(mention they can upload PDF, JPG, or PNG files, never passwords or OTPs). "
+                "Let them know they can tell you right after uploading so you can confirm "
+                "receipt and validation status."
+            )
+            response = await generator.agenerate(
+                system_instruction=system_prompt,
+                state=state,
+                node_instruction="\n".join(notes),
+            )
+            call["last_question_asked"] = response
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # === PHASE 5C: Consent declined ===
+        if intent == "decline_document_consent":
+            consent_service.decline_consent(session_id=session_id)
+            call["consent_status"] = "declined"
+            call["pending_task"] = None
+            notes.append(
+                "Respect the customer's decision immediately without pressure. Confirm that "
+                "no upload link will be created without their consent, and offer to continue "
+                "with financing explanations or connect them with a CARS24 representative."
+            )
+            response = await generator.agenerate(
+                system_instruction=system_prompt,
+                state=state,
+                node_instruction="\n".join(notes),
+            )
+            call["last_question_asked"] = response
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # === PHASE 5D: Request secure upload link (enforce consent first!) ===
+        if intent == "request_upload_link":
+            if consent_service.has_active_consent(session_id):
+                upload_session, upload_url = upload_service.create_upload_session(
+                    session_id=session_id,
+                    checklist=active_checklist,
+                )
+                active_checklist = _mark_checklist_upload_pending(
+                    active_checklist, checklist_engine
+                )
+                if active_checklist is not None:
+                    call["document_checklist"] = active_checklist
+                call["consent_status"] = "granted"
+                call["upload_link_url"] = upload_url
+                call["upload_token"] = upload_session.token
+                call["pending_task"] = None
+                notes.append(
+                    "Confirm that their approved secure upload link is active and ready. "
+                    "Remind them to upload clear PDF, JPG, or PNG files and let you know once "
+                    "they've submitted so you can check receipt and validation status."
+                )
+            else:
+                scope = (
+                    [i["doc_id"] for i in active_checklist["items"]]
+                    if active_checklist
+                    else ["financing_documents"]
+                )
+                consent_service.request_consent(session_id=session_id, scope=scope)
+                call["consent_status"] = "requested"
+                call["pending_task"] = "confirm_document_consent"
+                scope_desc = (
+                    ", ".join(i["name"] for i in active_checklist["items"] if i["required"])
+                    if active_checklist
+                    else "your identity, address, income, and bank statement documents"
+                )
+                notes.append(
+                    "Before generating a secure upload link, obtain explicit informed consent. "
+                    f"Briefly explain that we will collect and validate {scope_desc} only for "
+                    "car-financing review with the selected lender, and ask ONE clear question: "
+                    "do they give consent to create the secure upload link?"
+                )
+            response = await generator.agenerate(
+                system_instruction=system_prompt,
+                state=state,
+                node_instruction="\n".join(notes),
+            )
+            call["last_question_asked"] = response
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # === PHASE 5E: Check upload receipt & validation status ===
+        if intent == "check_upload_status":
+            status_directive = _build_status_summary_directive(
+                checklist=active_checklist,
+                records=upload_records,
+                upload_url=call.get("upload_link_url"),
+            )
+            notes.append(status_directive)
+            response = await generator.agenerate(
+                system_instruction=system_prompt,
+                state=state,
+                node_instruction="\n".join(notes),
+            )
+            call["last_question_asked"] = response
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # === PHASE 4 Conversation Repair ===
         if repair_event in ("ask_why", "repeat_request"):
             repair_note = question_engine.build_repair_directive(
                 repair_event=repair_event,
@@ -126,19 +418,7 @@ def make_documents_node(
                 faq_lines.append(f"[{item.id}]: Q: {item.question} A: {item.answer}")
             notes.append("\n".join(faq_lines))
 
-        # 3. Refresh dynamic checklist whenever both employment_type and preferred_lender are known
-        active_checklist = call.get("document_checklist")
-        if employment and preferred_lender:
-            generated = checklist_engine.generate_checklist(
-                lender_name=preferred_lender,
-                customer_category=employment,
-                existing_checklist=active_checklist,  # type: ignore[arg-type]
-            )
-            if generated is not None:
-                active_checklist = generated
-                call["document_checklist"] = generated
-
-        # 4. Check if customer wants bank statement / passbook retrieval guidance
+        # === PHASE 3 Bank Statement / Passbook Retrieval Guidance ===
         wants_bank_retrieval = (
             intent == "bank_statement_guidance"
             or bool(_STATEMENT_OR_PASSBOOK_RE.search(user_text))
@@ -164,18 +444,16 @@ def make_documents_node(
                 )
                 notes.append(f"=== BANK-SPECIFIC STATEMENT & PASSBOOK GUIDANCE ===\n{bank_block}")
 
-                # Link lender checklist's required statement period directly into bank guidance
-                period_note = checklist_engine.get_statement_period_note(active_checklist)  # type: ignore[arg-type]
+                period_note = checklist_engine.get_statement_period_note(active_checklist)
                 if period_note and active_checklist:
                     notes.append(
                         f"Based on their active {active_checklist['lender_name']} checklist, "
                         f"tell them to select the {period_note} date range when downloading."
                     )
-                    # Advance banking document status to customer_downloading
                     for item in active_checklist.get("items") or []:
                         if item.get("category") == "banking" and item.get("status") == "requested":
                             active_checklist = checklist_engine.update_item_status(
-                                active_checklist,  # type: ignore[arg-type]
+                                active_checklist,
                                 item["doc_id"],
                                 "customer_downloading",
                             )
@@ -185,8 +463,8 @@ def make_documents_node(
                 notes.append(
                     f"Clearly explain the main official ways for {bank} to get their bank statement "
                     "PDF or passbook (mobile app / e-passbook, net banking, or branch passbook) "
-                    "in concise voice-friendly phrasing, and ask which method they would like "
-                    "step-by-step help with."
+                    "in concise voice-friendly phrasing, and let them know once downloaded they "
+                    "can ask for a secure upload link."
                 )
                 if not (pending_task and interrupted_from):
                     call["pending_task"] = None
@@ -198,19 +476,17 @@ def make_documents_node(
                     "only through the approved secure link."
                 )
         else:
-            # 5. Dynamic lender/product document checklist flow
+            # === PHASE 4 Dynamic Lender Document Checklist ===
             if active_checklist is not None:
                 notes.append(
                     "=== DYNAMIC LENDER DOCUMENT CHECKLIST ===\n"
-                    + checklist_engine.format_checklist_for_prompt(active_checklist)  # type: ignore[arg-type]
+                    + checklist_engine.format_checklist_for_prompt(active_checklist)
                 )
                 notes.append(
                     "Present the required documents and briefly explain why each is needed. "
                     "Mention optional items briefly if relevant."
                 )
             elif employment and ("preferred_lender" in uncertain or "preferred_lender" in declined):
-                # Customer hasn't picked a lender yet — highlight that requirements vary by lender
-                # and offer a clearly labelled sample checklist so they can start preparing.
                 sample_lenders = ", ".join(checklist_engine.supported_lenders())
                 notes.append(
                     f"The customer is {employment.replace('_', '-')} and hasn't chosen a specific "
@@ -231,10 +507,9 @@ def make_documents_node(
             if bank and active_checklist is not None:
                 notes.append(
                     f"Mention that since they bank with {bank}, you can also walk them through "
-                    f"getting their {bank} statement PDF or passbook next."
+                    f"getting their {bank} statement PDF or passbook, or generate a secure upload link."
                 )
 
-            # Preserve pending task if customer interrupted from another workflow stage
             if pending_task and interrupted_from:
                 resume_hint = pending_task_resume_hint(pending_task)
                 if resume_hint:
@@ -255,7 +530,7 @@ def make_documents_node(
                     call["pending_task"] = None
                     notes.append(
                         "Ask if they would like step-by-step guidance to obtain their bank "
-                        "statement or passbook, or have questions about any document."
+                        "statement or passbook, or if they are ready for a secure upload link."
                     )
 
         response = await generator.agenerate(

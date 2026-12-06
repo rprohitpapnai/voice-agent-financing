@@ -35,6 +35,11 @@ class Settings:
     )
     default_illustrative_interest_rate: float = 10.0
     default_illustrative_tenure_months: int = 60
+    database_path: str = ".local_data/cars24_voice_agent.db"
+    account_aggregator_enabled: bool = False
+    aa_fiu_id: str = ""
+    aa_partner: str = ""
+    aa_redirect_url: str = ""
     system_prompt: str = ""
 
     def validate(self) -> None:
@@ -92,5 +97,15 @@ def get_settings() -> Settings:
         default_illustrative_tenure_months=int(
             os.getenv("DEFAULT_ILLUSTRATIVE_TENURE_MONTHS", "60")
         ),
+        database_path=os.getenv(
+            "DATABASE_PATH", ".local_data/cars24_voice_agent.db"
+        ).strip(),
+        account_aggregator_enabled=os.getenv(
+            "AA_ENABLED", "false"
+        ).strip().lower()
+        in ("1", "true", "yes"),
+        aa_fiu_id=os.getenv("AA_FIU_ID", "").strip(),
+        aa_partner=os.getenv("AA_PARTNER", "").strip(),
+        aa_redirect_url=os.getenv("AA_REDIRECT_URL", "").strip(),
         system_prompt=load_system_prompt(),
     )

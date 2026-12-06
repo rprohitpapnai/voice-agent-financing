@@ -11,6 +11,42 @@ import re
 from graph.extractor import PENDING_TASK_TO_FIELD, extract_turn_updates
 from graph.state import CallContext, ConversationState, RouteTarget, WorkflowStage
 
+_CONSENT_GRANT_PATTERN = re.compile(
+    r"\b(?:yes|yeah|yep|sure|okay|ok|i\s+consent|i\s+agree|go\s+ahead|"
+    r"please\s+proceed|proceed|agreed|haan|ji\s+haan)\b",
+    re.IGNORECASE,
+)
+
+_CONSENT_DECLINE_PATTERN = re.compile(
+    r"\b(?:no|nope|don'?t\s+consent|do\s+not\s+consent|not\s+now|"
+    r"i\s+decline|decline|disagree|nahi)\b",
+    re.IGNORECASE,
+)
+
+_CONSENT_REVOKE_PATTERN = re.compile(
+    r"\b(?:withdraw\s+(?:my\s+)?consent|revoke\s+(?:my\s+)?consent|"
+    r"cancel\s+(?:my\s+)?consent|remove\s+(?:my\s+)?consent|"
+    r"delete\s+(?:my\s+)?(?:uploaded\s+)?documents?)\b",
+    re.IGNORECASE,
+)
+
+_UPLOAD_LINK_REQUEST_PATTERN = re.compile(
+    r"\b(?:upload\s+link|send\s+(?:the\s+|me\s+(?:the\s+|an?\s+)?)?upload\s+link|"
+    r"ready\s+to\s+(?:upload|submit)|want\s+to\s+(?:upload|submit)|"
+    r"how\s+(?:do\s+i|to|can\s+i)\s+(?:upload|submit)|submit\s+(?:my\s+)?documents?|"
+    r"upload\s+(?:my\s+)?documents?)\b",
+    re.IGNORECASE,
+)
+
+_UPLOAD_STATUS_CHECK_PATTERN = re.compile(
+    r"\b(?:i\s+(?:have\s+)?uploaded|just\s+uploaded|uploaded\s+(?:my|the)|"
+    r"did\s+you\s+(?:receive|get)|check\s+(?:my\s+)?(?:document|upload|validation)\s+status|"
+    r"check\s+status|what(?:'s|\s+is)\s+(?:still\s+)?pending|"
+    r"which\s+documents?\s+(?:are\s+)?(?:still\s+)?(?:pending|missing|left)|"
+    r"document\s+status|validation\s+status|was\s+it\s+validated)\b",
+    re.IGNORECASE,
+)
+
 _DOCUMENT_INTENT_PATTERN = re.compile(
     r"\b(?:documents?|docs?|checklist|bank\s+statement|account\s+statement|statement|"
     r"kyc|pan\s+card|aadhaar|aadhar|salary\s+slip|pay\s*slip|itr|income\s+tax|"
@@ -62,11 +98,39 @@ def classify_route(
     prev_pending_task: str | None = None,
 ) -> tuple[RouteTarget, str]:
     """Deterministically select the next graph node and intent label."""
+    if call.get("credential_warning_triggered"):
+        return "conversation", "credential_safety_refusal"
+
+    if call.get("prompt_injection_detected"):
+        return "conversation", "prompt_injection_refusal"
+
     if call.get("human_handoff_requested"):
         return "escalation", call.get("escalation_reason") or "human_escalation"
 
-    if call.get("credential_warning_triggered"):
-        return "conversation", "credential_safety_refusal"
+    if call.get("callback_requested"):
+        return "escalation", "callback_scheduled"
+
+    if call.get("session_paused"):
+        return "conversation", "session_paused"
+
+    # Phase 5: explicit consent revocation takes immediate precedence in documents flow
+    if _CONSENT_REVOKE_PATTERN.search(text):
+        return "documents", "revoke_document_consent"
+
+    # Phase 5: answering an active consent prompt
+    if prev_pending_task == "confirm_document_consent":
+        if _CONSENT_DECLINE_PATTERN.search(text) and not _CONSENT_GRANT_PATTERN.search(text):
+            return "documents", "decline_document_consent"
+        if _CONSENT_GRANT_PATTERN.search(text):
+            return "documents", "grant_document_consent"
+
+    # Phase 5: upload receipt / validation status check
+    if _UPLOAD_STATUS_CHECK_PATTERN.search(text):
+        return "documents", "check_upload_status"
+
+    # Phase 5: requesting secure upload link
+    if _UPLOAD_LINK_REQUEST_PATTERN.search(text):
+        return "documents", "request_upload_link"
 
     repair_event = call.get("repair_event") or "none"
 

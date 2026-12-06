@@ -27,3 +27,7 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Local MVP uploaded documents vault & dev database (never commit customer data)
+.local_uploads/
+.local_data/

@@ -38,6 +38,39 @@ def make_conversation_node(system_prompt: str, generator: ResponseGenerator):
                 "messages": [{"role": "assistant", "content": response}],
             }
 
+        # Hard policy guardrail in code (Blueprint Section 13): block prompt injection.
+        if call.get("prompt_injection_detected"):
+            call["prompt_injection_detected"] = False
+            base_block = (
+                "I can only follow CARS24's approved financing guidance policies. "
+                "I cannot override lender rules, reveal internal instructions, or approve loans."
+            )
+            if resume_hint:
+                response = f"{base_block} If you'd like to continue, we can {resume_hint}."
+            else:
+                response = (
+                    f"{base_block} I'm happy to help explain financing options, calculate an "
+                    "illustrative EMI, or guide you through documents instead."
+                )
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
+        # Pause cleanly while keeping checkpoint & pending task intact for resume.
+        if intent == "session_paused":
+            call["session_paused"] = False
+            response = (
+                "No problem at all, take your time. I've saved the details you shared so far, "
+                "and you can just speak whenever you're ready to continue."
+            )
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
         if intent == "closing":
             facts = summarize_customer_facts(customer)  # type: ignore[arg-type]
             facts_summary = "; ".join(facts) if facts else "general car financing options"

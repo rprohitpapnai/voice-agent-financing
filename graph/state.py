@@ -75,6 +75,10 @@ class CallContext(TypedDict, total=False):
     repair_event: str | None
     repair_target_task: str | None
     credential_warning_triggered: bool
+    prompt_injection_detected: bool
+    callback_requested: bool
+    callback_preference: str | None
+    session_paused: bool
     human_handoff_requested: bool
     escalation_reason: str | None
     handoff_summary: dict[str, Any] | None
@@ -82,6 +86,10 @@ class CallContext(TypedDict, total=False):
     retrieved_faq_ids: list[str]
     bank_guide_used: str | None
     document_checklist: dict[str, Any] | None
+    consent_status: str | None
+    upload_link_url: str | None
+    upload_token: str | None
+    document_refs: dict[str, str]
 
 
 def _append_capped_messages(

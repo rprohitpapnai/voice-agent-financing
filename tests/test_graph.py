@@ -356,6 +356,87 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(r3["call"]["pending_task"])
         self.assertIn("human representative", gen.calls[-1]["node_instruction"].lower())
 
+    async def test_phase5_consent_upload_link_status_sync_and_revocation(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from integrations.upload_service import SecureUploadService
+        from services.consent import ConsentAuditService
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            consent_svc = ConsentAuditService()
+            upload_svc = SecureUploadService(
+                consent_service=consent_svc,
+                storage_dir=Path(tmpdir),
+            )
+            gen = _RecordingGenerator()
+            wf = VoiceWorkflow(
+                system_prompt=load_system_prompt(),
+                generator=gen,
+                consent_service=consent_svc,
+                upload_service=upload_svc,
+            )
+            sid = "session-p5-upload-1"
+
+            # 1. Establish salaried + Partner Bank A checklist
+            await wf.ainvoke_turn(
+                sid, "I am salaried and want Partner Bank A. What documents do I need?"
+            )
+
+            # 2. Ask to upload -> must request consent first (NO upload link yet)
+            r2 = await wf.ainvoke_turn(sid, "I am ready to upload my documents")
+            self.assertEqual(r2["route"], "documents")
+            self.assertEqual(r2["call"]["consent_status"], "requested")
+            self.assertEqual(r2["call"]["pending_task"], "confirm_document_consent")
+            self.assertIsNone(r2["call"].get("upload_link_url"))
+
+            # 3. Grant explicit consent -> mints secure upload link
+            r3 = await wf.ainvoke_turn(sid, "Yes, I consent")
+            self.assertEqual(r3["call"]["consent_status"], "granted")
+            token = r3["call"]["upload_token"]
+            self.assertTrue(token)
+            self.assertIn(token, r3["call"]["upload_link_url"])
+
+            # 4. Simulate customer uploading one valid PDF + one invalid file via portal
+            valid_pdf = (
+                b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+                + b" " * 40
+            )
+            upload_svc.submit_document(
+                token=token,
+                doc_id="bank_statement_3m",
+                filename="hdfc.pdf",
+                content=valid_pdf,
+            )
+            upload_svc.submit_document(
+                token=token,
+                doc_id="pan_card",
+                filename="pan.txt",
+                content=b"invalid text file " * 10,
+            )
+
+            # 5. Customer asks voice agent to check upload status
+            r4 = await wf.ainvoke_turn(
+                sid, "I have uploaded my documents, can you check my status?"
+            )
+            self.assertEqual(r4["route"], "documents")
+            statuses = {
+                i["doc_id"]: i["status"] for i in r4["call"]["document_checklist"]["items"]
+            }
+            self.assertEqual(statuses["bank_statement_3m"], "validated")
+            self.assertEqual(statuses["pan_card"], "rejected")
+            self.assertIn("bank_statement_3m", r4["call"]["document_refs"])
+            directive = gen.calls[-1]["node_instruction"]
+            self.assertIn("LIVE DOCUMENT UPLOAD & VALIDATION STATUS", directive)
+            self.assertIn("Salary Account Bank Statement PDF", directive)
+            self.assertIn("PAN Card", directive)
+
+            # 6. Customer withdraws consent -> link deactivated & files wiped
+            r5 = await wf.ainvoke_turn(sid, "Actually, I want to withdraw my consent")
+            self.assertEqual(r5["call"]["consent_status"], "revoked")
+            self.assertIsNone(r5["call"]["upload_link_url"])
+            self.assertEqual(r5["call"]["document_refs"], {})
+            self.assertFalse(consent_svc.has_active_consent(sid))
+
 
 if __name__ == "__main__":
     unittest.main()
