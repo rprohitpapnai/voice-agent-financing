@@ -96,6 +96,7 @@ class CallContext(TypedDict, total=False):
     tone_guidance: str
     frustrated_turns: int
     offer_human_from_tone: bool
+    preferred_language: str
 
 
 def _append_capped_messages(

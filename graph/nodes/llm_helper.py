@@ -11,6 +11,7 @@ from loguru import logger
 
 from app.config import Settings
 from graph.state import ConversationState, summarize_customer_facts
+from services.language import build_language_instruction
 
 _MARKDOWN_CLEANUP_RE = re.compile(r"[*_`#]+")
 _CARS24_PRONUNCIATION_RE = re.compile(r"\bCARS\s*24\b", re.IGNORECASE)
@@ -109,6 +110,9 @@ class GeminiResponseGenerator:
         """Call Gemini asynchronously with structured state + node directives."""
         state_block = build_state_context_block(state)
         latest_user = (state.get("latest_user_message") or "").strip()
+        call = state.get("call") or {}
+        preferred_language = call.get("preferred_language") or "en"
+        language_rule = build_language_instruction(preferred_language)
         detailed = wants_detailed_response(latest_user)
         length_rule = (
             "The customer asked for detail. Give a clear 3 to 4 sentence explanation in plain spoken language."
@@ -119,6 +123,7 @@ class GeminiResponseGenerator:
             f"{system_instruction}\n\n"
             f"{state_block}\n\n"
             f"=== CURRENT TURN DIRECTIVE ===\n{node_instruction}\n"
+            f"{language_rule}\n"
             f"{length_rule} Never use bullet points, numbering, or markdown symbols. "
             "Always say 'Cars Twenty Four' instead of 'CARS24' and speak in first person ('we')."
         )

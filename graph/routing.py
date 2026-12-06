@@ -12,6 +12,8 @@ from loguru import logger
 
 from graph.extractor import PENDING_TASK_TO_FIELD, extract_turn_updates
 from graph.state import CallContext, ConversationState, RouteTarget, WorkflowStage
+from services.language import detect_language_preference, is_language_selection_only
+from services.scope_guard import is_out_of_scope
 from services.tone_analyzer import analyze_tone
 
 _CONSENT_GRANT_PATTERN = re.compile(
@@ -59,9 +61,10 @@ _DOCUMENT_INTENT_PATTERN = re.compile(
 )
 
 _FINANCE_CONCEPT_PATTERN = re.compile(
-    r"\b(?:emi|interest\s+rate|interest|tenure|processing\s+fee|fees?|charges?|"
+    r"\b(?:emi|kist|interest\s+rate|interest|byaj|tenure|processing\s+fee|fees?|charges?|"
     r"fixed\s+rate|floating\s+rate|variable\s+rate|prepayment|foreclosure|"
-    r"close\s+loan\s+early|cibil|credit\s+score|stamp\s+duty|hypothecation|"
+    r"close\s+loan\s+early|loan\s+band|cibil|credit\s+score|stamp\s+duty|hypothecation|"
+    r"rc\s+transfer|co[\s-]*applicant|zero\s+down\s+payment|"
     r"final\s+offer|approve\s+my\s+loan|can\s+you\s+approve|approval\s+time|"
     r"how\s+does\s+(?:car\s+)?(?:loan|financing)\s+work|"
     r"what\s+is\s+(?:emi|down\s+payment|tenure|loan\s+amount|interest)|"
@@ -197,6 +200,17 @@ def classify_route(
     if _GREETING_ONLY_PATTERN.match(text):
         return "conversation", "greeting"
 
+    if is_language_selection_only(text):
+        return "conversation", "language_selected"
+
+    # Strict financing-only guardrail: politely redirect off-topic queries before LLM/qualification
+    if is_out_of_scope(
+        text,
+        has_extracted_fields=bool(extracted_fields),
+        has_active_pending_task=bool(call.get("pending_task")),
+    ):
+        return "conversation", "out_of_scope_redirect"
+
     # If the customer provided structured profile details or was answering a
     # qualification prompt, route to qualification so we advance cleanly.
     if extracted_fields:
@@ -276,6 +290,16 @@ def route_turn_node(state: ConversationState) -> ConversationState:
 
     updated_call["intent"] = intent
     updated_call["stage"] = target_stage
+
+    current_lang = updated_call.get("preferred_language") or "en"
+    detected_lang, switched_lang = detect_language_preference(
+        user_text,
+        current_preference=current_lang,  # type: ignore[arg-type]
+    )
+    updated_call["preferred_language"] = detected_lang
+    logger.info(
+        f"[Language] preference={detected_lang} explicitly_switched={switched_lang}"
+    )
 
     prior_frustrated = int(updated_call.get("frustrated_turns") or 0)
     tone_result = analyze_tone(

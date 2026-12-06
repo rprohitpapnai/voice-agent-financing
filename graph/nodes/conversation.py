@@ -58,6 +58,30 @@ def make_conversation_node(system_prompt: str, generator: ResponseGenerator):
                 "messages": [{"role": "assistant", "content": response}],
             }
 
+        # Strict financing-only guardrail: decline off-topic chatter in the customer's language.
+        if intent == "out_of_scope_redirect":
+            preferred_lang = call.get("preferred_language") or "en"
+            if preferred_lang in ("hi", "hinglish"):
+                response = (
+                    "Main sirf Cars Twenty Four ki car financing, EMI aur loan documents mein madad kar sakta hoon. "
+                    "Kya aap apni car ke liye EMI estimate ya documents dekhna chahenge?"
+                )
+            elif resume_hint:
+                response = (
+                    "I can only help with Cars Twenty Four used-car financing, EMIs, and loan documents. "
+                    f"Would you like to continue and {resume_hint}?"
+                )
+            else:
+                response = (
+                    "I can only help with Cars Twenty Four used-car financing, EMIs, and loan documents. "
+                    "Which car or budget are you looking at today?"
+                )
+            return {
+                "call": call,
+                "assistant_response": response,
+                "messages": [{"role": "assistant", "content": response}],
+            }
+
         # Pause cleanly while keeping checkpoint & pending task intact for resume.
         if intent == "session_paused":
             call["session_paused"] = False
@@ -81,6 +105,15 @@ def make_conversation_node(system_prompt: str, generator: ResponseGenerator):
             )
             call["pending_task"] = None
             call["interrupted_from_stage"] = None
+        elif intent == "language_selected":
+            preferred_lang = call.get("preferred_language") or "en"
+            lang_label = (
+                "Hindi/Hinglish" if preferred_lang in ("hi", "hinglish") else "English"
+            )
+            directive = (
+                f"The customer just chose to speak in {lang_label}. "
+                "Warmly confirm in that language in one short sentence and ask which car or budget they are looking at today."
+            )
         elif intent == "greeting":
             directive = (
                 "Greet the customer warmly as a CARS24 car-financing assistant. "
