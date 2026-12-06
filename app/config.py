@@ -29,9 +29,8 @@ class Settings:
     vad_stop_secs: float = 0.6
     vad_min_volume: float = 0.6
     greeting_text: str = (
-        "Hello! Welcome to CARS24 car financing assistance. "
-        "I can help you understand financing options and the documents you may need. "
-        "Which car or price range are you considering today?"
+        "Hello! Welcome to Cars Twenty Four financing. "
+        "Which car or budget are you looking at today?"
     )
     default_illustrative_interest_rate: float = 10.0
     default_illustrative_tenure_months: int = 60
@@ -87,9 +86,8 @@ def get_settings() -> Settings:
         vad_min_volume=float(os.getenv("VAD_MIN_VOLUME", "0.6")),
         greeting_text=os.getenv(
             "GREETING_TEXT",
-            "Hello! Welcome to CARS24 car financing assistance. "
-            "I can help you understand financing options and the documents you may need. "
-            "Which car or price range are you considering today?",
+            "Hello! Welcome to Cars Twenty Four financing. "
+            "Which car or budget are you looking at today?",
         ).strip(),
         default_illustrative_interest_rate=float(
             os.getenv("DEFAULT_ILLUSTRATIVE_INTEREST_RATE", "10.0")

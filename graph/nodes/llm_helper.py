@@ -13,6 +13,17 @@ from app.config import Settings
 from graph.state import ConversationState, summarize_customer_facts
 
 _MARKDOWN_CLEANUP_RE = re.compile(r"[*_`#]+")
+_CARS24_PRONUNCIATION_RE = re.compile(r"\bCARS\s*24\b", re.IGNORECASE)
+_WANTS_DETAIL_RE = re.compile(
+    r"\b(?:in\s+detail|more\s+detail|details?|tell\s+me\s+more|explain\s+(?:more|fully|clearly)|"
+    r"step\s+by\s+step|elaborate|break\s+(?:it\s+)?down|walk\s+me\s+through)\b",
+    re.IGNORECASE,
+)
+
+
+def wants_detailed_response(user_text: str) -> bool:
+    """Return True only when the customer explicitly asks for a deeper explanation."""
+    return bool(_WANTS_DETAIL_RE.search(user_text or ""))
 
 
 class ResponseGenerator(Protocol):
@@ -30,9 +41,10 @@ class ResponseGenerator(Protocol):
 
 
 def sanitize_for_speech(text: str) -> str:
-    """Strip accidental markdown formatting so TTS reads clean natural speech."""
+    """Strip markdown and normalize brand pronunciation for Cartesia TTS."""
     cleaned = _MARKDOWN_CLEANUP_RE.sub("", text)
     cleaned = re.sub(r"^\s*[-•]\s+", "", cleaned, flags=re.MULTILINE)
+    cleaned = _CARS24_PRONUNCIATION_RE.sub("Cars Twenty Four", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
@@ -91,12 +103,19 @@ class GeminiResponseGenerator:
     ) -> str:
         """Call Gemini asynchronously with structured state + node directives."""
         state_block = build_state_context_block(state)
+        latest_user = (state.get("latest_user_message") or "").strip()
+        detailed = wants_detailed_response(latest_user)
+        length_rule = (
+            "The customer asked for detail. Give a clear 3 to 4 sentence explanation in plain spoken language."
+            if detailed
+            else "Be specific and concise: reply in 1 to 2 short spoken sentences (under 30 words). Only go deep if the customer asks."
+        )
         full_system = (
             f"{system_instruction}\n\n"
             f"{state_block}\n\n"
             f"=== CURRENT TURN DIRECTIVE ===\n{node_instruction}\n"
-            "Keep your reply to 2-3 short, natural spoken sentences suitable for a phone call. "
-            "Never use bullet points, numbering, or markdown symbols."
+            f"{length_rule} Never use bullet points, numbering, or markdown symbols. "
+            "Always say 'Cars Twenty Four' instead of 'CARS24' and speak in first person ('we')."
         )
 
         history = list(state.get("messages") or [])
@@ -118,7 +137,7 @@ class GeminiResponseGenerator:
         config_kwargs: dict = {
             "system_instruction": full_system,
             "temperature": 0.3,
-            "max_output_tokens": 256,
+            "max_output_tokens": 260 if detailed else 150,
         }
         # Minimize voice latency on Gemini 2.5 series by disabling hidden thinking tokens.
         if self._settings.gemini_model.startswith("gemini-2.5"):

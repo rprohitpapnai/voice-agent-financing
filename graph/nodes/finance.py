@@ -124,7 +124,8 @@ def make_finance_node(
 
         # 3. Assemble grounded node directive
         context_notes: list[str] = [
-            "Answer in short, natural spoken sentences without markdown or bullet points.",
+            "Speak in first person as Cars Twenty Four ('we'). Do NOT say 'depending on the lender'.",
+            "Be specific and concise (1-2 short spoken sentences unless the customer asked for detail).",
             "NEVER invent interest rates, processing fee percentages, or guarantee loan approval.",
         ]
 

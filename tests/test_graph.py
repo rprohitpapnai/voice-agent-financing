@@ -90,6 +90,43 @@ class TestExtractor(unittest.TestCase):
         self.assertIn("down_payment_inr", extracted)
         self.assertIsNone(call.get("pending_task"))
 
+    def test_spoken_word_numbers_and_percentage_down_payment(self) -> None:
+        from graph.nodes.llm_helper import sanitize_for_speech, wants_detailed_response
+        from graph.state import make_field
+
+        # Spoken English word down payment ("one and a half lakh")
+        c1, _, e1 = extract_turn_updates(
+            "Maybe one and a half lakh",
+            {},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertEqual(get_field_value(c1, "down_payment_inr"), 150_000)
+        self.assertIn("down_payment_inr", e1)
+
+        # Spoken Hinglish word down payment ("do lakh")
+        c2, _, _ = extract_turn_updates(
+            "Do lakh",
+            {},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertEqual(get_field_value(c2, "down_payment_inr"), 200_000)
+
+        # Percentage down payment ("20 percent" of 8 lakh = 1.6 lakh)
+        c3, _, _ = extract_turn_updates(
+            "Around 20 percent",
+            {"vehicle_price_inr": make_field(800_000)},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertEqual(get_field_value(c3, "down_payment_inr"), 160_000)
+
+        # Pronunciation normalization: CARS24 -> Cars Twenty Four
+        self.assertEqual(
+            sanitize_for_speech("Welcome to **CARS24** financing!"),
+            "Welcome to Cars Twenty Four financing!",
+        )
+        self.assertFalse(wants_detailed_response("What is EMI?"))
+        self.assertTrue(wants_detailed_response("Can you explain EMI in detail?"))
+
 
 class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
     def _make_workflow(self) -> tuple[VoiceWorkflow, _RecordingGenerator]:

@@ -194,9 +194,8 @@ def make_documents_node(
         call["bank_guide_used"] = None
 
         notes: list[str] = [
-            "Answer in short, clear spoken sentences suitable for a phone call (no markdown or bullets).",
-            "Make clear that exact document requirements and statement periods depend on the lender "
-            "and employment profile and may change — never claim a universal statement period.",
+            "Speak in first person as Cars Twenty Four ('we'). Do NOT say 'depending on the lender' unless comparing specific partners.",
+            "Be crystal clear and specific about the exact documents required, in 1 to 2 short spoken sentences (go deeper only if asked).",
             "Never ask for bank passwords, PINs, CVV, or OTPs.",
         ]
 
@@ -497,12 +496,17 @@ def make_documents_node(
                     "Partner Bank A or Partner NBFC B."
                 )
             elif employment:
-                lenders_list = ", ".join(checklist_engine.supported_lenders())
-                notes.append(
-                    f"Tailor a brief overview for a {employment.replace('_', '-')} customer "
-                    "(identity/address proof, relevant income proof, and bank statements) and "
-                    f"note that exact rules vary across lenders ({lenders_list})."
-                )
+                # Immediately list clear, specific required documents for salaried vs self-employed
+                if employment == "salaried":
+                    notes.append(
+                        "Tell the customer clearly the 4 documents we need for salaried financing: "
+                        "PAN card, Aadhaar or address proof, last 3 months salary slips, and last 3 months bank statement PDF."
+                    )
+                else:
+                    notes.append(
+                        "Tell the customer clearly the 5 documents we need for self-employed financing: "
+                        "PAN card, Aadhaar or address proof, last 2 years ITR, business registration or GST proof, and last 6 months bank statement PDF."
+                    )
 
             if bank and active_checklist is not None:
                 notes.append(
