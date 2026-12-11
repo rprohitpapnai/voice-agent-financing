@@ -60,6 +60,11 @@ class CustomerContext(TypedDict, total=False):
     monthly_income_inr: FieldRecord
     quoted_interest_rate_pct: FieldRecord
     target_monthly_emi_inr: FieldRecord
+    car_year: FieldRecord
+    city: FieldRecord
+    has_exchange_car: FieldRecord
+    existing_emis_inr: FieldRecord
+    co_applicant: FieldRecord
 
 
 class CallContext(TypedDict, total=False):
@@ -88,6 +93,9 @@ class CallContext(TypedDict, total=False):
     last_emi_comparison: dict[str, Any] | None
     last_car_comparison: dict[str, Any] | None
     compared_car_models: list[str]
+    complete_outlook_offered: bool
+    complete_outlook_mode: bool
+    complete_outlook_summary: dict[str, Any] | None
     retrieved_faq_ids: list[str]
     bank_guide_used: str | None
     document_checklist: dict[str, Any] | None
@@ -212,5 +220,29 @@ def summarize_customer_facts(customer: CustomerContext) -> list[str]:
     target_emi = get_field_value(customer, "target_monthly_emi_inr")
     if target_emi is not None:
         lines.append(f"Target monthly EMI budget: {format_inr(target_emi)}/month")
+
+    car_year = get_field_value(customer, "car_year")
+    if car_year is not None:
+        lines.append(f"Car manufacturing year: {car_year}")
+
+    city = get_field_value(customer, "city")
+    if city:
+        lines.append(f"City: {city}")
+
+    has_exchange = get_field_value(customer, "has_exchange_car")
+    if has_exchange is not None:
+        lines.append(f"Old car for exchange: {'Yes' if has_exchange else 'No'}")
+
+    existing_emis = get_field_value(customer, "existing_emis_inr")
+    if existing_emis is not None:
+        lines.append(
+            f"Other running monthly EMIs: {'None' if existing_emis == 0 else format_inr(existing_emis) + '/month'}"
+        )
+
+    co_app = get_field_value(customer, "co_applicant")
+    if co_app:
+        lines.append(
+            f"Application type: {'With co-applicant' if co_app == 'co_applicant' else 'Solo applicant'}"
+        )
 
     return lines

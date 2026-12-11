@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+.local_data/
+.local_uploads/
+tests/
+*.log

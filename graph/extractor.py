@@ -22,6 +22,11 @@ PENDING_TASK_TO_FIELD: dict[str, str] = {
     "collect_bank_name": "bank_name",
     "collect_tenure": "tenure_months",
     "collect_monthly_income": "monthly_income_inr",
+    "collect_car_year": "car_year",
+    "collect_city": "city",
+    "collect_exchange_car": "has_exchange_car",
+    "collect_existing_emis": "existing_emis_inr",
+    "collect_co_applicant": "co_applicant",
 }
 
 _SPOKEN_NUMBER_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -102,7 +107,12 @@ _BANK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:pnb|punjab national bank)\b", re.IGNORECASE), "Punjab National Bank"),
     (re.compile(r"\b(?:bob|bank of baroda)\b", re.IGNORECASE), "Bank of Baroda"),
     (re.compile(r"\bcanara\b", re.IGNORECASE), "Canara Bank"),
-    (re.compile(r"\bfederal bank\b", re.IGNORECASE), "Federal Bank"),
+    (re.compile(r"\bfederal(?: bank)?\b", re.IGNORECASE), "Federal Bank"),
+    (re.compile(r"\bunion bank(?: of india)?\b", re.IGNORECASE), "Union Bank of India"),
+    (re.compile(r"\b(?:boi|bank of india)\b", re.IGNORECASE), "Bank of India"),
+    (re.compile(r"\bindian bank\b", re.IGNORECASE), "Indian Bank"),
+    (re.compile(r"\bcentral bank(?: of india)?\b", re.IGNORECASE), "Central Bank of India"),
+    (re.compile(r"\brbl(?: bank)?\b", re.IGNORECASE), "RBL Bank"),
 ]
 
 _CAR_MODELS: list[str] = [
@@ -314,13 +324,13 @@ def _closest_amount_role(text: str, start: int, end: int) -> str | None:
             else:
                 dist = 0
 
-            # Avoid crossing sentence boundaries
+            # Avoid crossing sentence boundaries or another numeric amount
             between = (
                 text[kw_match.end() : start]
                 if kw_match.end() <= start
                 else text[end : kw_match.start()]
             )
-            if any(sep in between for sep in (".", "?", "!")):
+            if any(sep in between for sep in (".", "?", "!")) or re.search(r"\d", between):
                 continue
 
             if dist < best_distance:
@@ -569,6 +579,97 @@ def extract_turn_updates(
             )
             extracted.append("car_model")
             break
+
+    # 6b. Complete-outlook fields: car year, city, exchange car, existing EMIs, co-applicant
+    year_model_match = re.search(r"\b(20(?:0[8-9]|1[0-9]|2[0-6]))\b", text)
+    if year_model_match and (
+        pending_task == "collect_car_year"
+        or re.search(r"\b(?:model|year|manufactured|make|old|car|gaadi)\b", text, re.IGNORECASE)
+    ):
+        updated_customer["car_year"] = make_field(
+            int(year_model_match.group(1)), source="user_provided", verified=False
+        )
+        extracted.append("car_year")
+
+    _MAJOR_CITIES = (
+        "Delhi", "New Delhi", "NCR", "Gurgaon", "Gurugram", "Noida", "Faridabad", "Ghaziabad",
+        "Mumbai", "Navi Mumbai", "Thane", "Pune", "Bengaluru", "Bangalore", "Hyderabad",
+        "Chennai", "Kolkata", "Ahmedabad", "Surat", "Jaipur", "Lucknow", "Chandigarh",
+        "Indore", "Bhopal", "Nagpur", "Kochi", "Coimbatore", "Patna", "Vadodara", "Ludhiana",
+    )
+    for city_name in _MAJOR_CITIES:
+        if re.search(rf"\b{re.escape(city_name)}\b", text, re.IGNORECASE):
+            normalized_city = "Bengaluru" if city_name.lower() == "bangalore" else (
+                "Gurugram" if city_name.lower() == "gurgaon" else city_name
+            )
+            updated_customer["city"] = make_field(
+                normalized_city, source="user_provided", verified=False
+            )
+            extracted.append("city")
+            break
+
+    if pending_task == "collect_exchange_car" or re.search(
+        r"\b(?:exchange|trade[\s-]*in|sell\s+(?:my\s+)?old\s+car|purani\s+gaadi)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        if re.search(r"\b(?:no|nope|nahi|don'?t\s+have|no\s+old\s+car|none)\b", text, re.IGNORECASE):
+            updated_customer["has_exchange_car"] = make_field(False, source="user_provided", verified=False)
+            extracted.append("has_exchange_car")
+        elif re.search(
+            r"\b(?:yes|yeah|yep|haan|ji|have\s+(?:a|an|one)|exchange|trade[\s-]*in|sell\s+my\s+old|purani\s+gaadi)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            updated_customer["has_exchange_car"] = make_field(True, source="user_provided", verified=False)
+            extracted.append("has_exchange_car")
+
+    if pending_task == "collect_existing_emis" or re.search(
+        r"\b(?:other\s+(?:loans?|emis?)|existing\s+(?:loans?|emis?)|running\s+(?:loans?|emis?)|"
+        r"koi\s+(?:aur|dusra)\s+loan|no\s+other\s+(?:loan|emi))\b",
+        text,
+        re.IGNORECASE,
+    ):
+        if re.search(r"\b(?:no|none|zero|nil|nahi|koi\s+nahi|no\s+other|nothing)\b", text, re.IGNORECASE):
+            updated_customer["existing_emis_inr"] = make_field(0, source="user_provided", verified=False)
+            extracted.append("existing_emis_inr")
+        else:
+            norm_emi_text = normalize_spoken_numbers(text)
+            for m_emi in _AMOUNT_PATTERN.finditer(norm_emi_text):
+                amt = _to_inr(m_emi.group(1), m_emi.group(2))
+                if amt is not None and 1_000 <= amt <= 500_000:
+                    updated_customer["existing_emis_inr"] = make_field(
+                        amt, source="user_provided", verified=False
+                    )
+                    extracted.append("existing_emis_inr")
+                    break
+
+    if pending_task == "collect_co_applicant" or re.search(
+        r"\b(?:co[\s-]*applicant|joint\s+loan|applying\s+solo|solo\s+applicant|with\s+my\s+(?:wife|husband|spouse|father|mother|parents?))\b",
+        text,
+        re.IGNORECASE,
+    ):
+        if re.search(
+            r"\b(?:co[\s-]*applicant|joint|with\s+my\s+(?:wife|husband|spouse|father|mother|parents?)|yes|haan)\b",
+            text,
+            re.IGNORECASE,
+        ) and not re.search(r"\b(?:no\s+co[\s-]*applicant|solo|alone|myself|akele)\b", text, re.IGNORECASE):
+            updated_customer["co_applicant"] = make_field("co_applicant", source="user_provided", verified=False)
+            extracted.append("co_applicant")
+        elif re.search(r"\b(?:solo|alone|myself|single|akele|no|nahi)\b", text, re.IGNORECASE):
+            updated_customer["co_applicant"] = make_field("solo", source="user_provided", verified=False)
+            extracted.append("co_applicant")
+
+    if pending_task == "collect_monthly_income" and "monthly_income_inr" not in updated_customer:
+        norm_inc = normalize_spoken_numbers(text)
+        for m_inc in _AMOUNT_PATTERN.finditer(norm_inc):
+            amt = _to_inr(m_inc.group(1), m_inc.group(2))
+            if amt is not None and 5_000 <= amt <= 5_000_000:
+                updated_customer["monthly_income_inr"] = make_field(
+                    amt, source="user_provided", verified=False
+                )
+                extracted.append("monthly_income_inr")
+                break
 
     # 7. Conversation repair & pending-task completion / refusal / uncertainty
     declined: list[str] = list(updated_call.get("declined_fields") or [])

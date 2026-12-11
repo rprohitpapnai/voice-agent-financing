@@ -2,9 +2,113 @@
 
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
+
 from graph.nodes.llm_helper import ResponseGenerator
-from graph.state import ConversationState
+from graph.state import ConversationState, format_inr, get_field_value
+from services.finance_calculator import (
+    DEFAULT_DEMO_ANNUAL_RATE_PCT,
+    DEFAULT_DEMO_TENURE_MONTHS,
+    calculate_emi_from_vehicle,
+)
 from services.question_engine import QuestionEngine, RepairEvent
+
+
+def _build_complete_outlook_summary(customer: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Compute a grounded, neutral Complete Financing Outlook from all collected details."""
+    price = get_field_value(customer, "vehicle_price_inr")  # type: ignore[arg-type]
+    down_payment = get_field_value(customer, "down_payment_inr")  # type: ignore[arg-type]
+    tenure = get_field_value(customer, "tenure_months") or DEFAULT_DEMO_TENURE_MONTHS  # type: ignore[arg-type]
+    car_model = get_field_value(customer, "car_model")  # type: ignore[arg-type]
+    car_year = get_field_value(customer, "car_year")  # type: ignore[arg-type]
+    city = get_field_value(customer, "city")  # type: ignore[arg-type]
+    has_exchange = get_field_value(customer, "has_exchange_car")  # type: ignore[arg-type]
+    monthly_income = get_field_value(customer, "monthly_income_inr")  # type: ignore[arg-type]
+    existing_emis = get_field_value(customer, "existing_emis_inr")  # type: ignore[arg-type]
+    co_applicant = get_field_value(customer, "co_applicant")  # type: ignore[arg-type]
+    employment = get_field_value(customer, "employment_type")  # type: ignore[arg-type]
+
+    summary: dict[str, Any] = {
+        "car_model": car_model,
+        "car_year": car_year,
+        "city": city,
+        "has_exchange_car": has_exchange,
+        "co_applicant": co_applicant,
+        "employment_type": employment,
+    }
+    lines: list[str] = ["=== COMPLETE FINANCING OUTLOOK (PRESENT THIS CLEARLY & NEUTRALLY) ==="]
+
+    # 1. Car age & illustrative max tenure guideline (car age + tenure <= 12 years)
+    effective_tenure = int(tenure)
+    if car_year is not None:
+        car_age = max(0, date.today().year - int(car_year))
+        max_tenure_years = max(1, min(7, 12 - car_age))
+        summary["car_age_years"] = car_age
+        summary["indicative_max_tenure_years"] = max_tenure_years
+        if (effective_tenure / 12) > max_tenure_years:
+            effective_tenure = max_tenure_years * 12
+            lines.append(
+                f"Car age note: A {car_year} model is about {car_age} years old, so used-car loan tenure "
+                f"is typically capped around {max_tenure_years} years."
+            )
+        else:
+            lines.append(
+                f"Car model/year: {car_model or 'Used car'} ({car_year} model, ~{car_age} years old; fits up to ~{max_tenure_years} years tenure)."
+            )
+
+    # 2. Illustrative EMI calculation at 10% p.a.
+    emi_inr: int | None = None
+    if price is not None:
+        dp = float(down_payment) if down_payment is not None and down_payment < price else 0.0
+        emi_res = calculate_emi_from_vehicle(
+            vehicle_price_inr=float(price),
+            down_payment_inr=dp,
+            annual_interest_rate_pct=DEFAULT_DEMO_ANNUAL_RATE_PCT,
+            tenure_months=effective_tenure,
+            is_illustrative=True,
+        )
+        emi_inr = emi_res.monthly_emi_inr
+        summary["illustrative_emi_inr"] = emi_inr
+        summary["illustrative_tenure_months"] = effective_tenure
+        lines.append(
+            f"Illustrative EMI (at 10% p.a. over {effective_tenure // 12} years): "
+            f"around {emi_inr:,} rupees/month on a loan of {format_inr(emi_res.principal_inr)}."
+        )
+
+    # 3. Neutral EMI-to-income (FOIR) comfort check
+    if monthly_income and emi_inr is not None:
+        other_emi = int(existing_emis or 0)
+        total_emi = emi_inr + other_emi
+        foir_pct = round((total_emi / float(monthly_income)) * 100.0, 1)
+        summary["combined_emi_inr"] = total_emi
+        summary["emi_to_income_pct"] = foir_pct
+        lines.append(
+            f"Affordability outlook: Including {format_inr(other_emi)} in existing EMIs, your combined "
+            f"monthly EMIs would be around {total_emi:,} rupees — about {foir_pct:g}% of your monthly income "
+            "(many buyers aim to stay under 40% for comfort; final eligibility is confirmed after verification)."
+        )
+
+    # 4. Exchange car, city, co-applicant, documents
+    if has_exchange is True:
+        lines.append(
+            "Exchange advantage: Selling or exchanging your old car with Cars Twenty Four can directly add to your down payment and lower your EMI."
+        )
+    if city:
+        lines.append(f"Location: {city} (for local RTO RC transfer & specialist support).")
+    if co_applicant == "co_applicant":
+        lines.append("Co-applicant: Applying jointly can help strengthen overall loan eligibility.")
+
+    if employment == "salaried":
+        lines.append("Required documents (salaried): PAN, Aadhaar, last 3 months salary slips, and last 3 to 6 months bank statements.")
+    elif employment == "self_employed":
+        lines.append("Required documents (self-employed): PAN, Aadhaar, last 2 years ITR, business proof, and last 6 months bank statements.")
+
+    lines.append(
+        "Summarize this complete outlook warmly in 3 to 4 crisp spoken sentences (always calling figures illustrative "
+        "and never guaranteeing approval), then ask if they would like our secure upload link or want to adjust any number."
+    )
+    return summary, "\n".join(lines)
 
 
 def make_qualification_node(
@@ -19,6 +123,11 @@ def make_qualification_node(
         call = dict(state.get("call") or {})
         customer = state.get("customer") or {}
         extracted = state.get("just_extracted_fields") or []
+        intent = call.get("intent") or ""
+
+        if intent == "start_complete_outlook":
+            call["complete_outlook_mode"] = True
+            call["complete_outlook_offered"] = False
 
         repair_event: RepairEvent = call.get("repair_event") or "none"  # type: ignore[assignment]
         repair_target_task = call.get("repair_target_task")
@@ -64,10 +173,15 @@ def make_qualification_node(
                     notes.append(repair_note)
 
             # 3. Dynamically select the next eligible rule from QuestionEngine
+            active_stage = (
+                "complete_outlook"
+                if call.get("complete_outlook_mode")
+                else "qualification"
+            )
             next_rule = question_engine.select_next_rule(
                 customer,  # type: ignore[arg-type]
                 call,  # type: ignore[arg-type]
-                stage="qualification",
+                stage=active_stage,
             )
             if next_rule is not None:
                 call["pending_task"] = next_rule.task_id
@@ -80,13 +194,22 @@ def make_qualification_node(
                     )
                 else:
                     notes.append(f"Ask ONE clear question now: {next_rule.question_hint}")
+            elif call.get("complete_outlook_mode"):
+                call["pending_task"] = None
+                call["interrupted_from_stage"] = None
+                call["complete_outlook_mode"] = False
+                outlook_data, outlook_prompt = _build_complete_outlook_summary(customer)  # type: ignore[arg-type]
+                call["complete_outlook_summary"] = outlook_data
+                notes.append(outlook_prompt)
             else:
                 call["pending_task"] = None
                 call["interrupted_from_stage"] = None
+                call["complete_outlook_offered"] = True
                 notes.append(
-                    "You have the key initial details. Briefly summarise what you have noted "
-                    "and ask whether they would like an illustrative EMI estimate or a "
-                    "document checklist for their chosen lender."
+                    "You have the key initial details. Briefly summarise what you have noted, "
+                    "and ask whether they would like an illustrative EMI estimate, their document checklist, "
+                    "or if they want to answer a few quick extra details (like car year, city, and any other running EMIs) "
+                    "for a complete financing outlook."
                 )
 
         response = await generator.agenerate(

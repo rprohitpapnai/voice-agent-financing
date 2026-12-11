@@ -473,5 +473,222 @@
     "approval_status": "approved",
     "last_reviewed_date": "2026-12-01",
     "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-union",
+    "bank_name": "Union Bank of India",
+    "aliases": ["union bank", "union bank of india", "vyom"],
+    "official_domain": "unionbankofindia.co.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "Vyom Mobile Banking App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official Vyom by Union Bank app and sign in directly with your MPIN.",
+          "Tap Accounts, select your savings or current account, and tap View Statement or Passbook.",
+          "Pick the required 3-month or 6-month date range and download or email the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Union Bank Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.unionbankonline.co.in",
+        "steps": [
+          "Log in directly on unionbankonline.co.in, open Accounts, select Account Statement for your date range, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official Vyom app or unionbankonline.co.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-boi",
+    "bank_name": "Bank of India",
+    "aliases": ["boi", "bank of india", "boi mobile"],
+    "official_domain": "bankofindia.co.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "BOI Mobile App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official BOI Mobile app and sign in directly.",
+          "Tap My Accounts, select your account, open Account Statement or mPassbook, choose the required dates, and download the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "StarConnect Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://starconnectcbs.bankofindia.com",
+        "steps": [
+          "Log in directly on Bank of India StarConnect NetBanking, go to Accounts, choose Statement for the required period, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official BOI Mobile app or bankofindia.co.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-indian",
+    "bank_name": "Indian Bank",
+    "aliases": ["indian bank", "indoasis"],
+    "official_domain": "indianbank.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "IndOASIS Mobile App",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official IndOASIS app and sign in directly.",
+          "Tap Accounts or e-Passbook, select your account and date range, and download the PDF statement."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Indian Bank NetBanking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.indianbank.net.in",
+        "steps": [
+          "Log in directly on indianbank.net.in, go to Accounts, select Account Statement, pick your dates, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official IndOASIS app or indianbank.net.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-federal",
+    "bank_name": "Federal Bank",
+    "aliases": ["federal", "federal bank", "fedmobile"],
+    "official_domain": "federalbank.co.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "FedMobile App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official FedMobile app and sign in directly.",
+          "Tap Accounts, open Account Statement, choose your 3-month or 6-month date range, and download as PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "FedNet Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.fednetbank.com",
+        "steps": [
+          "Log in directly on fednetbank.com, open Accounts, select Statement for the required period, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official FedMobile app or fednetbank.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-central",
+    "bank_name": "Central Bank of India",
+    "aliases": ["central bank", "central bank of india", "cent mobile"],
+    "official_domain": "centralbankofindia.co.in",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "Cent Mobile App",
+        "document_type": "e_passbook",
+        "official_url": null,
+        "steps": [
+          "Open the official Cent Mobile app and sign in directly.",
+          "Tap Accounts or e-Passbook, select your account and required date range, and download the PDF statement."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "Central Bank NetBanking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://www.centralbank.net.in",
+        "steps": [
+          "Log in directly on centralbank.net.in, go to Accounts, select Account Statement for the required dates, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official Cent Mobile app or centralbank.net.in. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
+  },
+  {
+    "id": "bank-guide-rbl",
+    "bank_name": "RBL Bank",
+    "aliases": ["rbl", "rbl bank", "mobank"],
+    "official_domain": "rblbank.com",
+    "methods": [
+      {
+        "channel": "mobile_app",
+        "label": "RBL MoBank App",
+        "document_type": "bank_statement_pdf",
+        "official_url": null,
+        "steps": [
+          "Open the official RBL MoBank app and sign in directly.",
+          "Tap Accounts, choose Statement, select the required period, and download the PDF."
+        ]
+      },
+      {
+        "channel": "netbanking",
+        "label": "RBL Internet Banking",
+        "document_type": "bank_statement_pdf",
+        "official_url": "https://online.rblbank.com",
+        "steps": [
+          "Log in directly on online.rblbank.com, open Accounts, select Account Statement, and save as PDF."
+        ]
+      }
+    ],
+    "safety_note": "Use only the official RBL MoBank app or online.rblbank.com. Never share your password, MPIN, or OTP on this call.",
+    "source": "CARS24 Sample Bank Portal Guidance",
+    "owner": "CARS24 Document Operations",
+    "effective_date": "2026-01-01",
+    "expiry_date": null,
+    "version": "1.0-sample",
+    "approval_status": "approved",
+    "last_reviewed_date": "2026-12-01",
+    "sample_notice": "SAMPLE — verify official bank UI steps before production"
   }
 ]

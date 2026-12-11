@@ -167,7 +167,7 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         task_id="collect_monthly_income",
         description="Approximate monthly income (sensitive, consent-first)",
         required=False,
-        stages=(),  # Only requested explicitly when a downstream lender flow needs it
+        stages=("complete_outlook",),  # Asked during opt-in Complete Financing Outlook
         depends_on=("employment_type",),
         question_hint=(
             "Explain why income is optional and ask only if they'd like to share an "
@@ -184,6 +184,73 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
             "You do not need to share your income right now; we can continue with "
             "financing education and document preparation."
         ),
+    ),
+    FieldRule(
+        field_name="car_year",
+        task_id="collect_car_year",
+        description="Manufacturing year of the used car",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask which manufacturing year model of the car they are looking at, for example 2019 or 2021.",
+        why_needed=(
+            "Used-car loan tenure depends on the car's age, because lenders usually cap car age plus loan tenure around 10 to 12 years."
+        ),
+        clarification_hint="Ask for just the approximate model year of the car, like 2020 or 2022.",
+        max_clarification_attempts=2,
+        sensitive=False,
+        impact_if_declined="No problem, we'll keep the standard tenure estimate for now.",
+    ),
+    FieldRule(
+        field_name="city",
+        task_id="collect_city",
+        description="Customer's city for RTO and serviceability",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask which city they are based in so we can check serviceability and local RC transfer.",
+        why_needed="Loan serviceability, RTO hypothecation, and local specialist support depend on your city.",
+        clarification_hint="Just the city name, such as Delhi, Mumbai, Pune, or Bengaluru, is enough.",
+        max_clarification_attempts=2,
+        sensitive=False,
+        impact_if_declined="That's fine, we can still give you the general financing outlook.",
+    ),
+    FieldRule(
+        field_name="has_exchange_car",
+        task_id="collect_exchange_car",
+        description="Whether the customer has an old car to exchange or sell",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask if they have an existing old car they plan to sell or exchange with Cars Twenty Four to boost their down payment.",
+        why_needed="Exchanging an old car with Cars Twenty Four can increase your down payment and lower your monthly EMI.",
+        clarification_hint="Ask simply yes or no: do they have an old car they'd like to exchange?",
+        max_clarification_attempts=2,
+        sensitive=False,
+        impact_if_declined="No problem, we'll base the outlook on your planned cash down payment.",
+    ),
+    FieldRule(
+        field_name="existing_emis_inr",
+        task_id="collect_existing_emis",
+        description="Any other running monthly loan EMIs",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask if they currently pay any other monthly loan EMIs, and roughly how much per month (or none).",
+        why_needed="Other running EMIs affect how much monthly budget remains comfortably available for a car loan.",
+        clarification_hint="Ask simply if they have any other running EMIs right now, or if it's zero.",
+        max_clarification_attempts=2,
+        sensitive=True,
+        impact_if_declined="No problem at all — we'll skip existing EMIs in the outlook.",
+    ),
+    FieldRule(
+        field_name="co_applicant",
+        task_id="collect_co_applicant",
+        description="Whether applying solo or with a co-applicant",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask whether they plan to apply solo or with a co-applicant like a spouse or parent.",
+        why_needed="Adding a co-applicant can sometimes improve eligibility or unlock a higher loan amount.",
+        clarification_hint="Ask simply: will you be applying on your own, or jointly with a family member?",
+        max_clarification_attempts=2,
+        sensitive=False,
+        impact_if_declined="No problem, we'll note it as a standard individual outlook for now.",
     ),
 )
 

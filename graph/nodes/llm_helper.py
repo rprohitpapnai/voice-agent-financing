@@ -113,7 +113,9 @@ class GeminiResponseGenerator:
         call = state.get("call") or {}
         preferred_language = call.get("preferred_language") or "en"
         language_rule = build_language_instruction(preferred_language)
-        detailed = wants_detailed_response(latest_user)
+        detailed = wants_detailed_response(latest_user) or (
+            "COMPLETE FINANCING OUTLOOK" in node_instruction
+        )
         length_rule = (
             "The customer asked for detail. Give a clear step-by-step explanation in 4 to 5 short spoken sentences so every step is crystal clear."
             if detailed

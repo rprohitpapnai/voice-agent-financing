@@ -69,6 +69,13 @@ _CAR_COMPARE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_COMPLETE_OUTLOOK_REQUEST_PATTERN = re.compile(
+    r"\b(?:complete\s+outlook|full\s+outlook|full\s+details|complete\s+details|"
+    r"detailed\s+outlook|pura\s+details?|poora\s+outlook|sab\s+details?|"
+    r"check\s+full\s+profile|ask\s+(?:me\s+)?(?:the\s+)?(?:rest|more\s+details|all\s+details))\b",
+    re.IGNORECASE,
+)
+
 _ELIGIBILITY_QUERY_PATTERN = re.compile(
     r"\b(?:am\s+i\s+eligible|will\s+i\s+(?:be\s+eligible|get\s+(?:approved|a\s+loan|the\s+loan))|"
     r"check\s+(?:my\s+)?eligibility|eligibility\s+(?:criteria|check|kya\s+hai)|"
@@ -198,6 +205,13 @@ def classify_route(
 
     if _DOCUMENT_INTENT_PATTERN.search(text):
         return "documents", "document_guidance"
+
+    if _COMPLETE_OUTLOOK_REQUEST_PATTERN.search(text) or (
+        call.get("complete_outlook_offered")
+        and not call.get("complete_outlook_mode")
+        and _CONSENT_GRANT_PATTERN.search(text)
+    ):
+        return "qualification", "start_complete_outlook"
 
     if len(extract_car_models(text)) >= 2 or _CAR_COMPARE_PATTERN.search(text):
         return "finance", "car_comparison"
