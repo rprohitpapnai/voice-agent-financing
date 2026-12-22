@@ -156,7 +156,7 @@ class TestQuestionEngine(unittest.TestCase):
         assert r3 is not None
         self.assertEqual(r3.field_name, "employment_type")
 
-        # In documents stage, preferred_lender depends on employment_type
+        # In documents stage, after employment_type is known, we ask bank_name (not dummy Partner A/B lenders)
         d1 = qe.select_next_rule({}, {}, stage="documents")
         assert d1 is not None
         self.assertEqual(d1.field_name, "employment_type")
@@ -167,7 +167,7 @@ class TestQuestionEngine(unittest.TestCase):
             stage="documents",
         )
         assert d2 is not None
-        self.assertEqual(d2.field_name, "preferred_lender")
+        self.assertEqual(d2.field_name, "bank_name")
 
     def test_builds_repair_directives(self) -> None:
         qe = QuestionEngine()

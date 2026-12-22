@@ -17,8 +17,10 @@ from services.car_comparison import (
     CATALOG_STATUS,
     compare_cars,
     extract_car_models,
+    format_budget_suggestions_for_prompt,
     get_catalog_car,
     suggest_alternatives,
+    suggest_cars_for_budget,
 )
 from services.finance_calculator import (
     DEFAULT_DEMO_ANNUAL_RATE_PCT,
@@ -112,7 +114,61 @@ def make_finance_node(
         )
 
         car_model = get_field_value(customer, "car_model")
-        if intent == "car_comparison":
+        preferred_body_type = get_field_value(customer, "preferred_body_type")
+        if intent == "budget_car_suggestions":
+            effective_rate = (
+                float(quoted_rate) if quoted_rate is not None else float(default_interest_rate_pct)
+            )
+            effective_tenure = int(tenure) if tenure is not None else int(default_tenure_months)
+            effective_dp = float(down_payment) if down_payment is not None else 0.0
+            budget_to_search = (
+                int(price)
+                if price is not None
+                else (
+                    int(call["last_reverse_emi"]["indicative_car_budget_inr"])
+                    if isinstance(call.get("last_reverse_emi"), dict)
+                    else None
+                )
+            )
+            if budget_to_search is None and target_monthly_emi is not None:
+                rev_tmp = calculate_affordable_budget(
+                    target_monthly_emi_inr=float(target_monthly_emi),
+                    down_payment_inr=effective_dp,
+                    annual_interest_rate_pct=effective_rate,
+                    tenure_months=effective_tenure,
+                    is_illustrative=True,
+                )
+                call["last_reverse_emi"] = asdict(rev_tmp)
+                budget_to_search = rev_tmp.indicative_car_budget_inr
+
+            if budget_to_search is not None:
+                matches = suggest_cars_for_budget(
+                    budget_inr=budget_to_search,
+                    body_type=preferred_body_type,
+                    limit=3,
+                )
+                call["suggested_cars"] = [c.to_dict() for c in matches]
+                body_label = (
+                    f"{preferred_body_type.upper() if preferred_body_type in ('suv', 'mpv') else preferred_body_type} "
+                    if preferred_body_type
+                    else ""
+                )
+                emi_spoken_block = (
+                    f"Budget matched: around {format_inr(budget_to_search)} ({body_label or 'all body types'}).\n"
+                    + format_budget_suggestions_for_prompt(
+                        matches,
+                        down_payment_inr=effective_dp,
+                        annual_interest_rate_pct=effective_rate,
+                        tenure_months=effective_tenure,
+                    )
+                )
+            else:
+                emi_error_note = (
+                    "The customer wants car suggestions, but we don't know their budget or monthly EMI comfort yet. "
+                    "Ask one short question about their approximate car budget (or comfortable monthly EMI) "
+                    "and whether they prefer a hatchback, sedan, SUV, or 7-seater."
+                )
+        elif intent == "car_comparison":
             effective_rate = (
                 float(quoted_rate) if quoted_rate is not None else float(default_interest_rate_pct)
             )
@@ -120,6 +176,7 @@ def make_finance_node(
             effective_dp = float(down_payment) if down_payment is not None else 0.0
 
             mentioned = list(call.get("compared_car_models") or []) or extract_car_models(user_text)
+            prev_suggested = list(call.get("suggested_cars") or [])
             cars: list[tuple[str, int, str]] = []
             if len(mentioned) >= 2:
                 for model in mentioned[:3]:
@@ -129,6 +186,13 @@ def make_finance_node(
                     cat = get_catalog_car(model)
                     if cat:
                         cars.append((cat.model, cat.indicative_price_inr, "sample_catalog"))
+            elif len(mentioned) == 0 and len(prev_suggested) >= 2:
+                # Customer said "compare them" / "compare those two" right after budget suggestions
+                pick_n = 2 if re.search(r"\b(?:two|dono|both)\b", user_text, re.IGNORECASE) else 3
+                for item in prev_suggested[:pick_n]:
+                    cars.append(
+                        (item["model"], int(item["indicative_price_inr"]), "sample_catalog")
+                    )
             elif car_model or price is not None:
                 base_name = car_model or "Your chosen car"
                 cat = get_catalog_car(car_model)
@@ -140,7 +204,12 @@ def make_finance_node(
                     base_price, base_src = 0, ""
                 if base_price > 0:
                     cars.append((base_name, base_price, base_src))
-                    for alt in suggest_alternatives(base_name, base_price, count=2):
+                    for alt in suggest_alternatives(
+                        base_name,
+                        base_price,
+                        body_type=preferred_body_type,
+                        count=2,
+                    ):
                         cars.append((alt.model, alt.indicative_price_inr, "sample_catalog"))
 
             if len(cars) >= 2:
@@ -158,11 +227,10 @@ def make_finance_node(
                     emi_spoken_block = (
                         "=== DETERMINISTIC CAR-TO-CAR EMI COMPARISON (USE THESE EXACT NUMBERS) ===\n"
                         f"{car_cmp.to_neutral_spoken_summary()}\n"
-                        "The customer seems unsure, so gently offer this side-by-side comparison of their chosen car "
-                        "against similar options. Catalog prices are indicative only; the actual price depends on the "
+                        "Catalog prices are indicative only; the actual price depends on the "
                         "specific car's year, kilometres, and condition on Cars Twenty Four. "
-                        "Stay strictly NEUTRAL: do NOT recommend or push any car; mention the EMI difference and let the "
-                        "customer choose. End by asking which option they would like to explore further."
+                        "Stay strictly NEUTRAL: highlight the EMI and key spec tradeoffs (body type, mileage, features) "
+                        "clearly, do NOT push any single car, and ask which option they would like to explore further."
                     )
                 except ValueError as exc:
                     emi_error_note = (
@@ -201,13 +269,31 @@ def make_finance_node(
                     tenure_months=alt_tenure,
                     is_illustrative=True,
                 )
+                budget_matches = suggest_cars_for_budget(
+                    budget_inr=rev_result.indicative_car_budget_inr,
+                    body_type=preferred_body_type,
+                    limit=3,
+                )
+                call["suggested_cars"] = [c.to_dict() for c in budget_matches]
+                sample_cars_note = (
+                    "\n"
+                    + format_budget_suggestions_for_prompt(
+                        budget_matches,
+                        down_payment_inr=effective_dp,
+                        annual_interest_rate_pct=effective_rate,
+                        tenure_months=effective_tenure,
+                    )
+                    if budget_matches
+                    else ""
+                )
                 emi_spoken_block = (
                     "=== DETERMINISTIC REVERSE-EMI BUDGET CALCULATION (USE THESE EXACT NUMBERS) ===\n"
                     f"Primary option: {rev_result.to_spoken_summary()}\n"
                     f"Neutral comparison option ({alt_tenure // 12} years): illustrative car budget around "
-                    f"{alt_rev.indicative_car_budget_inr:,} rupees (loan around {alt_rev.max_loan_amount_inr:,} rupees).\n"
+                    f"{alt_rev.indicative_car_budget_inr:,} rupees (loan around {alt_rev.max_loan_amount_inr:,} rupees)."
+                    f"{sample_cars_note}\n"
                     "Do NOT recalculate or alter these figures. Always call this an illustrative estimate. "
-                    "Stay strictly NEUTRAL — do NOT tell the customer which tenure to choose; let them decide."
+                    "Stay strictly NEUTRAL — do NOT tell the customer which tenure or car to choose; let them decide."
                 )
             except ValueError as exc:
                 emi_error_note = (

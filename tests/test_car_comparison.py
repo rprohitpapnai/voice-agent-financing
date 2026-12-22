@@ -71,6 +71,46 @@ class TestCarComparisonWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s["call"]["intent"], "car_comparison")
         models = [o["model"] for o in s["call"]["last_car_comparison"]["options"]]
         self.assertEqual(models, ["Nexon", "Creta"])
+        self.assertIn("km/l", gen.directives[-1])
+
+    async def test_budget_body_type_suggestions_and_followup_compare_them(self) -> None:
+        from integrations.inventory_service import get_inventory_service
+
+        inv = get_inventory_service()
+        self.assertGreaterEqual(len(inv.cars), 35)
+        self.assertEqual({c.body_type for c in inv.cars}, {"hatchback", "sedan", "suv", "mpv"})
+
+        gen = _CapGen()
+        wf = VoiceWorkflow(system_prompt="Cars Twenty Four assistant.", generator=gen)
+        sid = "car-budget-1"
+
+        # 1. Ask for SUVs around 9 lakh -> suggests 3 SUVs and stores them in state
+        s1 = await wf.ainvoke_turn(sid, "Show me SUVs under 9 lakh")
+        self.assertEqual(s1["route"], "finance")
+        self.assertEqual(s1["call"]["intent"], "budget_car_suggestions")
+        suggested = s1["call"]["suggested_cars"]
+        self.assertEqual(len(suggested), 3)
+        self.assertTrue(all(c["body_type"] == "suv" for c in suggested))
+        self.assertIn("SAMPLE CARS TWENTY FOUR OPTIONS", gen.directives[-1])
+
+        # 2. Follow up with "Compare those two" -> compares first 2 suggested SUVs neutrally
+        s2 = await wf.ainvoke_turn(sid, "Compare those two")
+        self.assertEqual(s2["call"]["intent"], "car_comparison")
+        compared = s2["call"]["last_car_comparison"]["options"]
+        self.assertEqual(len(compared), 2)
+        self.assertEqual([o["model"] for o in compared], [suggested[0]["model"], suggested[1]["model"]])
+        self.assertIn("NEUTRAL", gen.directives[-1])
+
+    async def test_reverse_emi_automatically_suggests_matching_cars(self) -> None:
+        gen = _CapGen()
+        wf = VoiceWorkflow(system_prompt="Cars Twenty Four assistant.", generator=gen)
+        s = await wf.ainvoke_turn("car-rev-1", "I can pay 15,000 per month for a sedan")
+        self.assertEqual(s["route"], "finance")
+        self.assertIsNotNone(s["call"]["last_reverse_emi"])
+        suggested = s["call"]["suggested_cars"]
+        self.assertEqual(len(suggested), 3)
+        self.assertTrue(all(c["body_type"] == "sedan" for c in suggested))
+        self.assertIn("SAMPLE CARS TWENTY FOUR OPTIONS", gen.directives[-1])
 
 
 if __name__ == "__main__":

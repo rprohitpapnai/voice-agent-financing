@@ -61,6 +61,23 @@ _DOCUMENT_INTENT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_BUDGET_CAR_DISCOVERY_PATTERN = re.compile(
+    r"\b(?:which\s+(?:cars?|suvs?|sedans?|hatchbacks?|mpvs?|gaadi)\s+(?:can\s+i|will\s+i|are|do\s+you)|"
+    r"(?:cars?|suvs?|sedans?|hatchbacks?|mpvs?)\s+(?:under|in|around|within|for)\s+(?:my\s+budget|\d|₹|rs)|"
+    r"what\s+(?:cars?|suvs?|sedans?|hatchbacks?|options?)\s+(?:can\s+i\s+get|fit|are\s+available|do\s+you\s+have)|"
+    r"show\s+(?:me\s+)?(?:some\s+)?(?:cars?|suvs?|sedans?|hatchbacks?|options?)|"
+    r"suggest\s+(?:me\s+)?(?:some\s+)?(?:cars?|suvs?|sedans?|hatchbacks?)|"
+    r"kaunsi\s+(?:car|gaadi|suv|sedan|hatchback)\s+mil(?:egi|ti|\s+sakti)|"
+    r"budget\s+mein\s+kaunsi)\b",
+    re.IGNORECASE,
+)
+
+_COMPARE_SUGGESTED_PATTERN = re.compile(
+    r"\b(?:compare\s+(?:them|these|those|all|both|the\s+first\s+two|first\s+two)|"
+    r"(?:in|un)\s+dono\s+(?:ko|ka)\s+compare|compare\s+karo)\b",
+    re.IGNORECASE,
+)
+
 _CAR_COMPARE_PATTERN = re.compile(
     r"\b(?:which\s+car|confused\s+between|can'?t\s+decide|cannot\s+decide|not\s+sure\s+which|"
     r"other\s+(?:car|options?)|similar\s+cars?|alternatives?|suggest\s+(?:a\s+|some\s+)?cars?|"
@@ -213,7 +230,14 @@ def classify_route(
     ):
         return "qualification", "start_complete_outlook"
 
-    if len(extract_car_models(text)) >= 2 or _CAR_COMPARE_PATTERN.search(text):
+    if _BUDGET_CAR_DISCOVERY_PATTERN.search(text):
+        return "finance", "budget_car_suggestions"
+
+    if (
+        len(extract_car_models(text)) >= 2
+        or _CAR_COMPARE_PATTERN.search(text)
+        or (bool(call.get("suggested_cars")) and _COMPARE_SUGGESTED_PATTERN.search(text))
+    ):
         return "finance", "car_comparison"
 
     if _ELIGIBILITY_QUERY_PATTERN.search(text):
@@ -316,6 +340,13 @@ def route_turn_node(state: ConversationState) -> ConversationState:
         if attempts >= 2:
             updated_call["repair_event"] = "clarification_limit_reached"
             updated_call["repair_target_task"] = prev_pending_task
+            # Mark the stuck field as uncertain so QuestionEngine moves on and never loops on it again
+            stuck_field = PENDING_TASK_TO_FIELD.get(prev_pending_task)
+            if stuck_field:
+                uncertain_list = list(updated_call.get("uncertain_fields") or [])
+                if stuck_field not in uncertain_list:
+                    uncertain_list.append(stuck_field)
+                updated_call["uncertain_fields"] = uncertain_list
             updated_call["pending_task"] = None
             updated_call["clarification_attempts"] = 0
             active_pending = None

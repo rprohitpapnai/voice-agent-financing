@@ -68,6 +68,8 @@ _FINANCING_DOMAIN_RE = re.compile(
     r"salary\s+slip|bank|statement|passbook|upload|download|pdf|portal|link|"
     r"hdfc|icici|sbi|axis|kotak|idfc|indusind|nbfc|lender|"
     r"swift|baleno|creta|nexon|city|i20|wagonr|brezza|fortuner|innova|seltos|venue|punch|dzire|"
+    r"ignis|aura|ciaz|verna|slavia|exter|fronx|grand\s+vitara|carens|ertiga|harrier|scorpio|thar|"
+    r"suv|sedan|hatchback|mpv|7[\s-]*seater|mileage|automatic|manual|"
     r"hyundai|maruti|suzuki|tata|honda|mahindra|kia|toyota|skoda|volkswagen|mg|renault)\b",
     re.IGNORECASE,
 )

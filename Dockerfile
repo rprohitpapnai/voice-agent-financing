@@ -28,4 +28,4 @@ USER user
 
 EXPOSE 7860
 
-CMD ["python", "bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["python", "bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860", "--ice-servers", "stun:stun.l.google.com:19302"]

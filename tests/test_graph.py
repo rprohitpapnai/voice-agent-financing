@@ -323,10 +323,10 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r1["route"], "documents")
         self.assertEqual(r1["call"]["pending_task"], "collect_employment_type")
 
-        # Turn 2: salaried -> asks preferred lender
+        # Turn 2: salaried -> lists clear docs and asks bank_name (never dummy Partner A/B lender)
         r2 = await wf.ainvoke_turn(sid, "I am salaried")
         self.assertEqual(r2["route"], "documents")
-        self.assertEqual(r2["call"]["pending_task"], "collect_preferred_lender")
+        self.assertEqual(r2["call"]["pending_task"], "collect_bank_name")
 
         # Turn 3: picks Partner NBFC B -> generates 6-month salaried checklist
         r3 = await wf.ainvoke_turn(sid, "Partner NBFC B")
@@ -366,7 +366,7 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r2["call"]["pending_task"], "collect_down_payment")
         self.assertIn("down payment determines", gen.calls[-1]["node_instruction"].lower())
 
-    async def test_phase4_repair_uncertainty_on_lender_does_not_loop(self) -> None:
+    async def test_phase4_repair_uncertainty_on_bank_does_not_loop(self) -> None:
         wf, gen = self._make_workflow()
         sid = "session-p4-uncertain-1"
 
@@ -374,8 +374,8 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         r2 = await wf.ainvoke_turn(sid, "I don't know yet")
 
         self.assertEqual(r2["route"], "documents")
-        self.assertIn("preferred_lender", r2["call"]["uncertain_fields"])
-        self.assertIn("hasn't chosen a specific lender", gen.calls[-1]["node_instruction"].lower())
+        self.assertIn("bank_name", r2["call"]["uncertain_fields"])
+        self.assertIsNone(r2["call"]["pending_task"])
 
     async def test_phase4_clarification_limit_stops_repeating_and_offers_human(self) -> None:
         wf, gen = self._make_workflow()
@@ -473,6 +473,25 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(r5["call"]["upload_link_url"])
             self.assertEqual(r5["call"]["document_refs"], {})
             self.assertFalse(consent_svc.has_active_consent(sid))
+
+    def test_devanagari_and_zero_down_payment_extraction(self) -> None:
+        from graph.state import make_field
+
+        c_hi, _, ext_hi = extract_turn_updates(
+            "दो लाख",
+            {"vehicle_price_inr": make_field(800_000)},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertIn("down_payment_inr", ext_hi)
+        self.assertEqual(c_hi["down_payment_inr"]["value"], 200_000)
+
+        c_zero, _, ext_zero = extract_turn_updates(
+            "zero",
+            {"vehicle_price_inr": make_field(800_000)},
+            {"pending_task": "collect_down_payment"},
+        )
+        self.assertIn("down_payment_inr", ext_zero)
+        self.assertEqual(c_zero["down_payment_inr"]["value"], 0)
 
 
 if __name__ == "__main__":

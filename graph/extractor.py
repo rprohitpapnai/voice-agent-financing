@@ -62,6 +62,25 @@ _SPOKEN_NUMBER_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(?:eighty|assi)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "80"),
     (re.compile(r"\b(?:ninety|nabbe)\b(?=\s+(?:lakhs?|lacs?|crores?|thousands?))", re.IGNORECASE), "90"),
     (re.compile(r"\b(?:hazaar|hazar)\b", re.IGNORECASE), "thousand"),
+    # Devanagari Hindi numbers & units (Deepgram multi often transcribes Hindi in Devanagari)
+    (re.compile(r"डेढ़\s*(?:लाख|लख)"), "1.5 lakh"),
+    (re.compile(r"ढाई\s*(?:लाख|लख)"), "2.5 lakh"),
+    (re.compile(r"आधा\s*(?:लाख|लख)"), "50 thousand"),
+    (re.compile(r"एक(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "1"),
+    (re.compile(r"दो(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "2"),
+    (re.compile(r"तीन(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "3"),
+    (re.compile(r"चार(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "4"),
+    (re.compile(r"पा[ंँ]च(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "5"),
+    (re.compile(r"(?:छह|छे)(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "6"),
+    (re.compile(r"सात(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "7"),
+    (re.compile(r"आठ(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "8"),
+    (re.compile(r"नौ(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "9"),
+    (re.compile(r"दस(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "10"),
+    (re.compile(r"पचास(?=\s*(?:लाख|लख|करोड़|हजार|हज़ार))"), "50"),
+    (re.compile(r"(?:लाख|लख)"), " lakh"),
+    (re.compile(r"(?:हज़ार|हजार)"), " thousand"),
+    (re.compile(r"करोड़"), " crore"),
+    (re.compile(r"(?:जीरो|ज़िरो|शून्य|कुछ\s+नहीं)"), "zero down payment"),
 )
 
 
@@ -145,6 +164,22 @@ _CAR_MODELS: list[str] = [
     "Sonet",
     "Celerio",
     "Alto",
+    "Ignis",
+    "Aura",
+    "Ciaz",
+    "Verna",
+    "Slavia",
+    "Exter",
+    "Fronx",
+    "Grand Vitara",
+    "Carens",
+]
+
+_BODY_TYPE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:mpv|muv|7[\s-]*seater|seven[\s-]*seater|three[\s-]*row|3[\s-]*row)\b", re.IGNORECASE), "mpv"),
+    (re.compile(r"\b(?:suv|suvs|compact\s+suv|crossover|off[\s-]*road)\b", re.IGNORECASE), "suv"),
+    (re.compile(r"\b(?:sedan|sedans|boot\s+car|diggi\s+wali)\b", re.IGNORECASE), "sedan"),
+    (re.compile(r"\b(?:hatchback|hatchbacks|small\s+car|chhoti\s+gaadi)\b", re.IGNORECASE), "hatchback"),
 ]
 
 _CREDENTIAL_PATTERN = re.compile(
@@ -303,7 +338,7 @@ _ROLE_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "vehicle_price_inr",
         re.compile(
-            r"\b(?:car|vehicle|gaadi|gadi|worth|price|budget|cost|suv|hatchback|sedan)\b",
+            r"\b(?:car|cars|vehicle|gaadi|gadi|worth|price|budget|cost|suvs?|hatchbacks?|sedans?|mpvs?|under|within)\b",
             re.IGNORECASE,
         ),
     ),
@@ -350,7 +385,14 @@ def _extract_amounts(
     results: dict[str, int] = {}
     norm_text = normalize_spoken_numbers(text)
 
-    if _ZERO_DOWN_PAYMENT_PATTERN.search(norm_text):
+    if _ZERO_DOWN_PAYMENT_PATTERN.search(norm_text) or (
+        pending_task == "collect_down_payment"
+        and re.search(
+            r"\b(?:zero|0|none|nothing|nil|nahi|kuch\s+nahi|no)\b",
+            norm_text,
+            re.IGNORECASE,
+        )
+    ):
         results["down_payment_inr"] = 0
 
     for match in _AMOUNT_PATTERN.finditer(norm_text):
@@ -571,13 +613,21 @@ def extract_turn_updates(
         )
         extracted.append("preferred_lender")
 
-    # 6. Car model
+    # 6. Car model & preferred body type (SUV / Sedan / Hatchback / MPV)
     for model in _CAR_MODELS:
         if re.search(rf"\b{re.escape(model)}\b", text, re.IGNORECASE):
             updated_customer["car_model"] = make_field(
                 model, source="user_provided", verified=False
             )
             extracted.append("car_model")
+            break
+
+    for body_pat, body_val in _BODY_TYPE_PATTERNS:
+        if body_pat.search(text):
+            updated_customer["preferred_body_type"] = make_field(
+                body_val, source="user_provided", verified=False
+            )
+            extracted.append("preferred_body_type")
             break
 
     # 6b. Complete-outlook fields: car year, city, exchange car, existing EMIs, co-applicant

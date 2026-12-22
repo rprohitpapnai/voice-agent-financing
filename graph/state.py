@@ -51,6 +51,7 @@ class CustomerContext(TypedDict, total=False):
     """Typed customer & vehicle financing context collected during the call."""
 
     car_model: FieldRecord
+    preferred_body_type: FieldRecord
     vehicle_price_inr: FieldRecord
     down_payment_inr: FieldRecord
     tenure_months: FieldRecord
@@ -93,6 +94,7 @@ class CallContext(TypedDict, total=False):
     last_emi_comparison: dict[str, Any] | None
     last_car_comparison: dict[str, Any] | None
     compared_car_models: list[str]
+    suggested_cars: list[dict[str, Any]]
     complete_outlook_offered: bool
     complete_outlook_mode: bool
     complete_outlook_summary: dict[str, Any] | None
@@ -185,6 +187,11 @@ def summarize_customer_facts(customer: CustomerContext) -> list[str]:
     car_model = get_field_value(customer, "car_model")
     if car_model:
         lines.append(f"Car model: {car_model}")
+
+    body_type = get_field_value(customer, "preferred_body_type")
+    if body_type:
+        label = body_type.upper() if body_type in ("suv", "mpv") else body_type.capitalize()
+        lines.append(f"Preferred body type: {label}")
 
     price = get_field_value(customer, "vehicle_price_inr")
     if price is not None:

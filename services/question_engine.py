@@ -116,7 +116,7 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         task_id="collect_preferred_lender",
         description="Preferred financing lender or loan partner",
         required=False,
-        stages=("documents",),
+        stages=(),  # Disabled: Cars Twenty Four finances directly; never ask dummy Partner A/B names
         depends_on=("employment_type",),
         question_hint=(
             "Ask if they have a specific lender in mind—such as Partner Bank A, "
