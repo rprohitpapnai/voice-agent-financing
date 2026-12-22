@@ -199,17 +199,35 @@ class TestSecureUploadServiceAndRoutes(unittest.TestCase):
             self.assertEqual(resp_bad.status_code, 200)
             self.assertEqual(resp_bad.json()["status"], "rejected")
 
-            # 4. GET status JSON reflects both outcomes without leaking raw bytes
+            # 4. GET status JSON & /upload/latest + /demo UI reflect live upload link
             status_resp = client.get(f"/upload/{sess.token}/status")
             self.assertEqual(status_resp.status_code, 200)
             docs_by_id = {d["doc_id"]: d for d in status_resp.json()["documents"]}
             self.assertEqual(docs_by_id["bank_statement_3m"]["status"], "validated")
             self.assertEqual(docs_by_id["pan_card"]["status"], "rejected")
 
-            # 5. Revoke consent -> link deactivated (410) & local files deleted
+            latest_resp = client.get(
+                "/upload/latest",
+                headers={"x-forwarded-proto": "https", "host": "13-48-56-226.nip.io"},
+            )
+            self.assertEqual(latest_resp.status_code, 200)
+            latest_json = latest_resp.json()
+            self.assertTrue(latest_json["active"])
+            self.assertEqual(
+                latest_json["upload_url"],
+                f"https://13-48-56-226.nip.io/upload/{sess.token}",
+            )
+
+            demo_resp = client.get("/demo")
+            self.assertEqual(demo_resp.status_code, 200)
+            self.assertIn("/upload/latest", demo_resp.text)
+            self.assertIn('src="/client"', demo_resp.text)
+
+            # 5. Revoke consent -> link deactivated (410), /upload/latest inactive & local files deleted
             consent.revoke_consent(session_id=sid)
             upload_svc.revoke_session_uploads(sid)
             self.assertEqual(client.get(f"/upload/{sess.token}").status_code, 410)
+            self.assertFalse(client.get("/upload/latest").json()["active"])
             self.assertFalse((Path(tmpdir) / sid).exists())
 
 

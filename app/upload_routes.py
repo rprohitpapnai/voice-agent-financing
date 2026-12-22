@@ -149,6 +149,141 @@ def create_upload_router(
             )
         return sess
 
+    @router.get("/demo", response_class=HTMLResponse)
+    async def get_demo_companion_ui():
+        """Voice UI wrapper that embeds /client and surfaces the live PDF upload link."""
+        return HTMLResponse(
+            """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CARS24 AI Financing Voice Agent</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    .shell { display: flex; flex-direction: column; height: 100vh; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: #1e293b; border-bottom: 1px solid #334155; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #2563eb; color: #fff; font-weight: 600; }
+    .upload-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .waiting { font-size: 13px; color: #cbd5e1; background: #0f172a; padding: 7px 12px; border-radius: 8px; border: 1px solid #334155; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; border: none; }
+    .btn-primary { background: #16a34a; color: #fff; }
+    .btn-primary:hover { background: #15803d; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    .btn-secondary:hover { background: #475569; }
+    .status-strip { display: none; padding: 6px 18px; background: #0f172a; border-bottom: 1px solid #1e293b; font-size: 12px; color: #cbd5e1; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .doc-badge { padding: 3px 9px; border-radius: 999px; font-weight: 600; font-size: 11px; }
+    .doc-validated { background: #064e3b; color: #6ee7b7; }
+    .doc-rejected { background: #7f1d1d; color: #fca5a5; }
+    .doc-pending { background: #1e293b; color: #94a3b8; }
+    iframe { flex: 1; width: 100%; border: none; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div class="brand">
+        <span>Cars Twenty Four · AI Financing Voice Agent</span>
+        <span class="pill">LIVE</span>
+      </div>
+      <div class="upload-bar" id="uploadBar">
+        <span class="waiting" id="uploadWaiting">📄 Say "send me the upload link" on the call — your PDF upload button will appear here</span>
+        <a id="uploadBtn" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="display:none">📄 Open PDF Upload Portal</a>
+        <button id="copyBtn" class="btn btn-secondary" type="button" style="display:none">Copy Link</button>
+        <a class="btn btn-secondary" href="/traces" target="_blank" rel="noopener">Traces</a>
+      </div>
+    </div>
+    <div class="status-strip" id="statusStrip"></div>
+    <iframe src="/client" allow="microphone; autoplay; camera; clipboard-write"></iframe>
+  </div>
+  <script>
+    let currentUploadUrl = null;
+    const uploadWaiting = document.getElementById('uploadWaiting');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const statusStrip = document.getElementById('statusStrip');
+
+    copyBtn.addEventListener('click', async () => {
+      if (!currentUploadUrl) return;
+      try {
+        await navigator.clipboard.writeText(currentUploadUrl);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1800);
+      } catch (_) {}
+    });
+
+    async function pollUploadLink() {
+      try {
+        const res = await fetch('/upload/latest', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.active && data.upload_url) {
+          currentUploadUrl = data.upload_url;
+          uploadBtn.href = data.upload_url;
+          uploadBtn.style.display = 'inline-flex';
+          copyBtn.style.display = 'inline-flex';
+          uploadWaiting.style.display = 'none';
+
+          if (Array.isArray(data.documents) && data.documents.length > 0) {
+            statusStrip.style.display = 'flex';
+            statusStrip.innerHTML = '<strong>Documents:</strong> ' + data.documents.map(d => {
+              const cls = d.status === 'validated' ? 'doc-validated'
+                : (d.status === 'rejected' ? 'doc-rejected' : 'doc-pending');
+              const icon = d.status === 'validated' ? '✓' : (d.status === 'rejected' ? '✗' : '•');
+              return `<span class="doc-badge ${cls}">${icon} ${d.name}: ${d.status}</span>`;
+            }).join(' ');
+          }
+        } else {
+          currentUploadUrl = null;
+          uploadBtn.style.display = 'none';
+          copyBtn.style.display = 'none';
+          uploadWaiting.style.display = 'inline-block';
+          statusStrip.style.display = 'none';
+        }
+      } catch (_) {}
+    }
+    pollUploadLink();
+    setInterval(pollUploadLink, 2000);
+  </script>
+</body>
+</html>"""
+        )
+
+    @router.get("/upload/latest")
+    async def get_latest_upload_link(request: Request):
+        """Return the latest active consented upload link using the request's public host."""
+        svc = _service()
+        sess = svc.get_latest_active_session()
+        if sess is None:
+            return JSONResponse({"active": False, "upload_url": None, "documents": []})
+
+        forwarded_proto = request.headers.get("x-forwarded-proto")
+        scheme = forwarded_proto.split(",")[0].strip() if forwarded_proto else request.url.scheme
+        host = request.headers.get("host") or request.url.netloc
+        public_url = f"{scheme}://{host}/upload/{sess.token}"
+
+        records = svc.get_session_document_records(sess.session_id)
+        return JSONResponse(
+            {
+                "active": True,
+                "session_id": sess.session_id,
+                "token": sess.token,
+                "upload_url": public_url,
+                "documents": [
+                    {
+                        "doc_id": d["doc_id"],
+                        "name": d["name"],
+                        "status": records[d["doc_id"]].status
+                        if d["doc_id"] in records
+                        else "upload_pending",
+                    }
+                    for d in sess.allowed_docs
+                ],
+            }
+        )
+
     @router.get("/upload/{token}", response_class=HTMLResponse)
     async def get_upload_page(token: str):
         sess = _require_active_session(token)

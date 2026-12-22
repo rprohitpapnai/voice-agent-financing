@@ -7,6 +7,7 @@ services and relational persistence.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from database.repositories import VoiceAgentRepository
@@ -33,12 +34,17 @@ def get_consent_service() -> ConsentAuditService:
     return _consent_service
 
 
-def get_upload_service(*, base_url: str = "http://localhost:7860") -> SecureUploadService:
+def get_upload_service(*, base_url: str | None = None) -> SecureUploadService:
     global _upload_service
     if _upload_service is None:
+        resolved_base = (
+            base_url
+            or os.getenv("UPLOAD_BASE_URL", "").strip()
+            or "http://localhost:7860"
+        )
         _upload_service = SecureUploadService(
             consent_service=get_consent_service(),
-            base_url=base_url,
+            base_url=resolved_base,
         )
     return _upload_service
 

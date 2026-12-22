@@ -210,6 +210,17 @@ class SecureUploadService:
         """Look up an upload session by token."""
         return self._sessions_by_token.get(token)
 
+    def get_latest_active_session(self) -> UploadSession | None:
+        """Return the most recently created active, non-expired, consented upload session."""
+        for sess in reversed(list(self._sessions_by_token.values())):
+            if (
+                sess.active
+                and not sess.is_expired()
+                and self._consent.has_active_consent(sess.session_id)
+            ):
+                return sess
+        return None
+
     def revoke_session_uploads(self, session_id: str) -> int:
         """Deactivate all upload links and delete local files for a revoked session."""
         tokens = self._tokens_by_session.get(session_id) or []
