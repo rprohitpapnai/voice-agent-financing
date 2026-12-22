@@ -189,7 +189,6 @@ def create_upload_router(
         <span class="pill">LIVE</span>
       </div>
       <div class="upload-bar" id="uploadBar">
-        <span class="waiting" id="uploadWaiting">📄 Say "send me the upload link" on the call — your PDF upload button will appear here</span>
         <a id="uploadBtn" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="display:none">📄 Open PDF Upload Portal</a>
         <button id="copyBtn" class="btn btn-secondary" type="button" style="display:none">Copy Link</button>
         <a class="btn btn-secondary" href="/traces" target="_blank" rel="noopener">Traces</a>
@@ -200,7 +199,7 @@ def create_upload_router(
   </div>
   <script>
     let currentUploadUrl = null;
-    const uploadWaiting = document.getElementById('uploadWaiting');
+    let initialToken = undefined;
     const uploadBtn = document.getElementById('uploadBtn');
     const copyBtn = document.getElementById('copyBtn');
     const statusStrip = document.getElementById('statusStrip');
@@ -219,12 +218,16 @@ def create_upload_router(
         const res = await fetch('/upload/latest', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        if (data.active && data.upload_url) {
+        if (initialToken === undefined) {
+          // Ignore any stale upload link from a prior call; only reveal once requested in this call
+          initialToken = (data.active && data.token) ? data.token : null;
+          return;
+        }
+        if (data.active && data.upload_url && data.token !== initialToken) {
           currentUploadUrl = data.upload_url;
           uploadBtn.href = data.upload_url;
           uploadBtn.style.display = 'inline-flex';
           copyBtn.style.display = 'inline-flex';
-          uploadWaiting.style.display = 'none';
 
           if (Array.isArray(data.documents) && data.documents.length > 0) {
             statusStrip.style.display = 'flex';
@@ -239,7 +242,6 @@ def create_upload_router(
           currentUploadUrl = null;
           uploadBtn.style.display = 'none';
           copyBtn.style.display = 'none';
-          uploadWaiting.style.display = 'inline-block';
           statusStrip.style.display = 'none';
         }
       } catch (_) {}
