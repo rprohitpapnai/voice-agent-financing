@@ -90,6 +90,15 @@ def build_state_context_block(state: ConversationState) -> str:
     if customer_tone and customer_tone != "neutral" and tone_guidance:
         lines.append(f"Detected customer tone: {customer_tone}. {tone_guidance}")
 
+    emp_rec = customer.get("employment_type")
+    if isinstance(emp_rec, dict) and emp_rec.get("value") == "retired":
+        lines.append(
+            "SENIOR / RETIRED EXTRA-CARE MODE: The customer is retired / a pensioner. "
+            "Speak with extra warmth, patience, respect ('aap' and 'ji' in Hindi/Hinglish), and zero jargon. "
+            "Never pressure them to use mobile apps; proactively remind them that a Cars Twenty Four human "
+            "financing specialist is always happy to call and assist them personally step by step."
+        )
+
     return "\n".join(lines)
 
 

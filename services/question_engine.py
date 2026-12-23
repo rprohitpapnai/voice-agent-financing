@@ -70,7 +70,10 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         required=True,
         stages=("qualification", "finance_explanation"),
         depends_on=("vehicle_price_inr",),
-        question_hint="Ask what approximate down payment they are planning to make.",
+        question_hint=(
+            "Ask roughly how much upfront down payment they are planning — give gentle examples "
+            "like 1 lakh, 2 lakh, or zero for now, and reassure them a rough guess is completely fine."
+        ),
         why_needed=(
             "Your down payment determines the approximate loan amount you would need "
             "to borrow, which directly affects your illustrative EMI."
@@ -89,26 +92,26 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
     FieldRule(
         field_name="employment_type",
         task_id="collect_employment_type",
-        description="Whether the customer is salaried or self-employed",
+        description="Whether the customer is salaried, self-employed, or retired/pensioner",
         required=True,
         stages=("qualification", "documents"),
         question_hint=(
-            "Ask whether they are salaried or self-employed so you can share the right "
-            "document checklist."
+            "Ask warmly whether they are salaried, running their own business, or retired receiving a pension "
+            "so you can share the right document checklist."
         ),
         why_needed=(
-            "Lenders ask for different income proof depending on whether you are salaried "
-            "or self-employed, such as salary slips versus Income Tax Returns."
+            "Income proof depends on your profile — for example salary slips, Income Tax Returns, "
+            "or pension documents for retired applicants."
         ),
         clarification_hint=(
-            "Ask simply whether their main income comes from a salaried job or from "
-            "running their own business or freelance work."
+            "Ask simply whether their main income comes from a salaried job, their own business, "
+            "or a retirement pension."
         ),
         max_clarification_attempts=2,
         sensitive=False,
         impact_if_declined=(
             "No problem—I can still share the general document categories, though exact "
-            "income proof requirements depend on whether an applicant is salaried or self-employed."
+            "income proof requirements depend on whether an applicant is salaried, self-employed, or retired."
         ),
     ),
     FieldRule(
@@ -142,10 +145,10 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         task_id="collect_bank_name",
         description="Customer's primary bank for statement or passbook guidance",
         required=False,
-        stages=("qualification", "documents"),
+        stages=("documents",),  # Only ask during documents stage, never during Stage 1 brief
         question_hint=(
             "Ask which bank they primarily use so you can guide them through getting "
-            "their bank statement or passbook."
+            "their bank statement or passbook (or offer a human executive call if they prefer)."
         ),
         why_needed=(
             "Each bank has its own official mobile app and net-banking menu, so knowing "
@@ -162,29 +165,7 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
             "most official bank apps and websites."
         ),
     ),
-    FieldRule(
-        field_name="monthly_income_inr",
-        task_id="collect_monthly_income",
-        description="Approximate monthly income (sensitive, consent-first)",
-        required=False,
-        stages=("complete_outlook",),  # Asked during opt-in Complete Financing Outlook
-        depends_on=("employment_type",),
-        question_hint=(
-            "Explain why income is optional and ask only if they'd like to share an "
-            "approximate monthly income range."
-        ),
-        why_needed=(
-            "Lenders review income to assess comfortable EMI affordability. Sharing it "
-            "is optional at this guidance stage."
-        ),
-        clarification_hint="Let them know they can share a rough range or skip this step.",
-        max_clarification_attempts=1,
-        sensitive=True,
-        impact_if_declined=(
-            "You do not need to share your income right now; we can continue with "
-            "financing education and document preparation."
-        ),
-    ),
+    # === Stage 2: Opt-in Complete Financing Outlook ("Trust Ladder": Easy -> Value -> Sensitive) ===
     FieldRule(
         field_name="car_year",
         task_id="collect_car_year",
@@ -227,12 +208,48 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         impact_if_declined="No problem, we'll base the outlook on your planned cash down payment.",
     ),
     FieldRule(
+        field_name="purchase_timeline",
+        task_id="collect_purchase_timeline",
+        description="When the customer plans to buy the car",
+        required=True,
+        stages=("complete_outlook",),
+        question_hint="Ask gently when they are planning to buy — for example this week, this month, or just exploring for now.",
+        why_needed="Knowing your timeline helps us decide whether to share upload steps right away or simply give you a summary to review at your own pace.",
+        clarification_hint="Ask simply if they plan to buy soon (this week or this month) or are just exploring.",
+        max_clarification_attempts=2,
+        sensitive=False,
+        impact_if_declined="No problem at all, take your time.",
+    ),
+    FieldRule(
+        field_name="monthly_income_inr",
+        task_id="collect_monthly_income",
+        description="Approximate monthly income or pension (sensitive, consent-first)",
+        required=False,
+        stages=("complete_outlook",),
+        depends_on=("employment_type",),
+        question_hint=(
+            "First reassure them this is completely optional and we never ask for OTP or password, "
+            "then ask roughly what their monthly income or pension range is so you can check EMI comfort."
+        ),
+        why_needed=(
+            "Comparing your EMI against monthly income or pension helps show a comfortable budget fit. "
+            "Sharing it is completely optional."
+        ),
+        clarification_hint="Let them know even a rough range is fine, or they can skip this step.",
+        max_clarification_attempts=1,
+        sensitive=True,
+        impact_if_declined=(
+            "You do not need to share your income right now; we can continue with "
+            "financing education and document preparation."
+        ),
+    ),
+    FieldRule(
         field_name="existing_emis_inr",
         task_id="collect_existing_emis",
         description="Any other running monthly loan EMIs",
         required=True,
         stages=("complete_outlook",),
-        question_hint="Ask if they currently pay any other monthly loan EMIs, and roughly how much per month (or none).",
+        question_hint="Ask optionally if they currently pay any other monthly loan EMIs, and roughly how much per month (or none).",
         why_needed="Other running EMIs affect how much monthly budget remains comfortably available for a car loan.",
         clarification_hint="Ask simply if they have any other running EMIs right now, or if it's zero.",
         max_clarification_attempts=2,
@@ -245,8 +262,11 @@ DEFAULT_FIELD_RULES: tuple[FieldRule, ...] = (
         description="Whether applying solo or with a co-applicant",
         required=True,
         stages=("complete_outlook",),
-        question_hint="Ask whether they plan to apply solo or with a co-applicant like a spouse or parent.",
-        why_needed="Adding a co-applicant can sometimes improve eligibility or unlock a higher loan amount.",
+        question_hint=(
+            "Ask whether they plan to apply solo or jointly with an earning family member "
+            "(such as a spouse, son, or daughter) as a co-applicant to help with tenure or eligibility."
+        ),
+        why_needed="Adding an earning family co-applicant can strengthen eligibility and unlock longer loan tenure.",
         clarification_hint="Ask simply: will you be applying on your own, or jointly with a family member?",
         max_clarification_attempts=2,
         sensitive=False,

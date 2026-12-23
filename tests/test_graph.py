@@ -154,10 +154,11 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(get_field_value(r2["customer"], "down_payment_inr"), 150_000)
         self.assertEqual(r2["call"]["pending_task"], "collect_employment_type")
 
-        # Turn 3: employment type advances to bank_name without re-asking earlier fields
+        # Turn 3: employment type completes Stage 1 brief and offers Complete Outlook (without asking bank_name yet)
         r3 = await wf.ainvoke_turn(sid, "I am salaried")
         self.assertEqual(get_field_value(r3["customer"], "employment_type"), "salaried")
-        self.assertEqual(r3["call"]["pending_task"], "collect_bank_name")
+        self.assertIsNone(r3["call"]["pending_task"])
+        self.assertTrue(r3["call"].get("complete_outlook_offered"))
 
     async def test_preserves_and_resumes_pending_task_across_interruption(self) -> None:
         wf, gen = self._make_workflow()

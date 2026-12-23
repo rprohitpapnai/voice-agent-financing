@@ -27,6 +27,7 @@ PENDING_TASK_TO_FIELD: dict[str, str] = {
     "collect_exchange_car": "has_exchange_car",
     "collect_existing_emis": "existing_emis_inr",
     "collect_co_applicant": "co_applicant",
+    "collect_purchase_timeline": "purchase_timeline",
 }
 
 _SPOKEN_NUMBER_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -562,8 +563,17 @@ def extract_turn_updates(
             )
             extracted.append("quoted_interest_rate_pct")
 
-    # 4. Employment type (English + Hinglish)
+    # 4. Employment type (English + Hinglish + Retired/Pensioner)
     if re.search(
+        r"\b(?:retired|retiree|pensioner|pension|senior\s+citizen|sevanivritt|"
+        r"retire\s+ho\s+(?:gaya|gayi|chuka|chuki)|retired\s+(?:from|officer|employee|govt|government))\b|रिटायर्ड|पेंशन",
+        lower,
+    ):
+        updated_customer["employment_type"] = make_field(
+            "retired", source="user_provided", verified=False
+        )
+        extracted.append("employment_type")
+    elif re.search(
         r"\b(?:self[\s-]*employed|own\s+business|business\s+owner|run\s+a\s+business|"
         r"freelanc(?:er|ing)|proprietor|entrepreneur|vyapar|dukaan|apna\s+business)\b",
         lower,
@@ -720,6 +730,25 @@ def extract_turn_updates(
                 )
                 extracted.append("monthly_income_inr")
                 break
+
+    if pending_task == "collect_purchase_timeline" or re.search(
+        r"\b(?:this\s+week|this\s+month|next\s+month|just\s+exploring|immediately|right\s+away|"
+        r"few\s+months|is\s+mahine|is\s+hafte|abhi\s+dekh\s+raha)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        if re.search(r"\b(?:immediately|today|tomorrow|this\s+week|urgent|asap|right\s+away|is\s+hafte)\b", text, re.IGNORECASE):
+            updated_customer["purchase_timeline"] = make_field("This week / urgent", source="user_provided", verified=False)
+            extracted.append("purchase_timeline")
+        elif re.search(r"\b(?:this\s+month|few\s+weeks|2\s+weeks|is\s+mahine)\b", text, re.IGNORECASE):
+            updated_customer["purchase_timeline"] = make_field("This month", source="user_provided", verified=False)
+            extracted.append("purchase_timeline")
+        elif re.search(r"\b(?:next\s+month|2\s+months|3\s+months|few\s+months|later)\b", text, re.IGNORECASE):
+            updated_customer["purchase_timeline"] = make_field("Within 1-3 months", source="user_provided", verified=False)
+            extracted.append("purchase_timeline")
+        elif re.search(r"\b(?:just\s+exploring|exploring|looking\s+around|not\s+decided|abhi\s+dekh)\b", text, re.IGNORECASE):
+            updated_customer["purchase_timeline"] = make_field("Just exploring", source="user_provided", verified=False)
+            extracted.append("purchase_timeline")
 
     # 7. Conversation repair & pending-task completion / refusal / uncertainty
     declined: list[str] = list(updated_call.get("declined_fields") or [])

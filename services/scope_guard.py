@@ -63,7 +63,7 @@ _FINANCING_DOMAIN_RE = re.compile(
     r"cibil|credit\s+score|hypothecation|rc\s+transfer|stamp\s+duty|"
     r"eligib(?:le|ility)|approv(?:e|al)|co[\s-]*applicant|guarantor|"
     r"budget|price|cost|lakh|lac|crore|thousand|rupees?|inr|rs|"
-    r"salaried|self[\s-]*employed|business|income|salary|monthly|saal|mahine|"
+    r"salaried|self[\s-]*employed|business|income|salary|retired|pension|pensioner|ppo|senior\s+citizen|monthly|saal|mahine|"
     r"document|docs?|checklist|pan|aadhaar|aadhar|kyc|itr|payslip|pay\s*slip|"
     r"salary\s+slip|bank|statement|passbook|upload|download|pdf|portal|link|"
     r"hdfc|icici|sbi|axis|kotak|idfc|indusind|nbfc|lender|"

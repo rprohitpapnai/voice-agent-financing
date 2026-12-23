@@ -66,6 +66,7 @@ class CustomerContext(TypedDict, total=False):
     has_exchange_car: FieldRecord
     existing_emis_inr: FieldRecord
     co_applicant: FieldRecord
+    purchase_timeline: FieldRecord
 
 
 class CallContext(TypedDict, total=False):
@@ -209,7 +210,11 @@ def summarize_customer_facts(customer: CustomerContext) -> list[str]:
 
     employment = get_field_value(customer, "employment_type")
     if employment:
-        label = "Salaried" if employment == "salaried" else "Self-employed"
+        label = (
+            "Salaried"
+            if employment == "salaried"
+            else ("Retired / Pensioner" if employment == "retired" else "Self-employed")
+        )
         lines.append(f"Employment type: {label}")
 
     bank = get_field_value(customer, "bank_name")
@@ -251,5 +256,9 @@ def summarize_customer_facts(customer: CustomerContext) -> list[str]:
         lines.append(
             f"Application type: {'With co-applicant' if co_app == 'co_applicant' else 'Solo applicant'}"
         )
+
+    timeline = get_field_value(customer, "purchase_timeline")
+    if timeline:
+        lines.append(f"Purchase timeline: {timeline}")
 
     return lines

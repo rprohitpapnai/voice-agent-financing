@@ -496,11 +496,20 @@ def make_documents_node(
                     "Partner Bank A or Partner NBFC B."
                 )
             elif employment:
-                # Immediately list clear, specific required documents for salaried vs self-employed
+                # Immediately list clear, specific required documents for salaried, self-employed, or retired/pensioner
                 if employment == "salaried":
                     notes.append(
                         "Tell the customer clearly the 4 documents we need for salaried financing: "
                         "PAN card, Aadhaar or address proof, last 3 months salary slips, and last 3 months bank statement PDF."
+                    )
+                elif employment == "retired":
+                    notes.append(
+                        "Speak with extra warmth and patience for a retired/pensioner customer. "
+                        "Tell them clearly the 4 documents we need for retired/pensioner financing: "
+                        "PAN card, Aadhaar or address proof, pension proof (Pension Payment Order / PPO or latest ITR if applicable), "
+                        "and last 6 months bank statement showing regular pension credits (plus co-applicant KYC and income proof if applying jointly with family). "
+                        "Reassure them there is no pressure to use a mobile app — they can get a physical passbook/stamped printout at their bank branch, "
+                        "upload with a family member's help, OR ask to connect right away with a dedicated Cars Twenty Four human specialist who will assist them step by step."
                     )
                 else:
                     notes.append(

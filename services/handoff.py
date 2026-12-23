@@ -44,6 +44,8 @@ class HandoffPackage:
     document_refs: dict[str, str]
     consent_status: str
     customer_tone: str = "neutral"
+    priority_care: bool = False
+    care_note: str | None = None
     callback_preference: str | None = None
     status: HandoffStatus = "open"
 
@@ -130,6 +132,15 @@ class HandoffService:
                     "captured_at": rec.get("captured_at", ""),
                 }
 
+        emp_type = get_field_value(customer, "employment_type")  # type: ignore[arg-type]
+        is_senior_priority = emp_type == "retired"
+        care_note = (
+            "Senior / Retired applicant — provide patient, jargon-free guidance, explain branch passbook or "
+            "assisted document collection options, and review family co-applicant options if helpful."
+            if is_senior_priority
+            else None
+        )
+
         pkg = HandoffPackage(
             handoff_id=f"hnd-{uuid.uuid4().hex[:10]}",
             session_id=session_id,
@@ -145,6 +156,8 @@ class HandoffService:
             document_refs=dict(call.get("document_refs") or {}),
             consent_status=call.get("consent_status") or "not_requested",
             customer_tone=call.get("customer_tone") or "neutral",
+            priority_care=is_senior_priority,
+            care_note=care_note,
             callback_preference=(
                 redact_trace_text(callback_preference, max_len=100)
                 if callback_preference

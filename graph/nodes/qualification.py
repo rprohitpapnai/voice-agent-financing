@@ -28,6 +28,7 @@ def _build_complete_outlook_summary(customer: dict[str, Any]) -> tuple[dict[str,
     existing_emis = get_field_value(customer, "existing_emis_inr")  # type: ignore[arg-type]
     co_applicant = get_field_value(customer, "co_applicant")  # type: ignore[arg-type]
     employment = get_field_value(customer, "employment_type")  # type: ignore[arg-type]
+    timeline = get_field_value(customer, "purchase_timeline")  # type: ignore[arg-type]
 
     summary: dict[str, Any] = {
         "car_model": car_model,
@@ -36,6 +37,8 @@ def _build_complete_outlook_summary(customer: dict[str, Any]) -> tuple[dict[str,
         "has_exchange_car": has_exchange,
         "co_applicant": co_applicant,
         "employment_type": employment,
+        "purchase_timeline": timeline,
+        "priority_human_care": employment == "retired",
     }
     lines: list[str] = ["=== COMPLETE FINANCING OUTLOOK (PRESENT THIS CLEARLY & NEUTRALLY) ==="]
 
@@ -101,13 +104,30 @@ def _build_complete_outlook_summary(customer: dict[str, Any]) -> tuple[dict[str,
 
     if employment == "salaried":
         lines.append("Required documents (salaried): PAN, Aadhaar, last 3 months salary slips, and last 3 to 6 months bank statements.")
+    elif employment == "retired":
+        lines.append(
+            "Retired / Pensioner special note: Lenders typically cap loan completion around age 65 to 70, "
+            "so solo tenure is often 2 to 5 years — adding an earning family member as co-applicant can unlock longer tenure. "
+            "Required documents (retired/pensioner): PAN, Aadhaar, Pension Proof (PPO or latest ITR if applicable), "
+            "and last 6 months bank statement showing pension credits (branch passbook or family-assisted upload is completely fine)."
+        )
     elif employment == "self_employed":
         lines.append("Required documents (self-employed): PAN, Aadhaar, last 2 years ITR, business proof, and last 6 months bank statements.")
 
-    lines.append(
-        "Summarize this complete outlook warmly in 3 to 4 crisp spoken sentences (always calling figures illustrative "
-        "and never guaranteeing approval), then ask if they would like our secure upload link or want to adjust any number."
-    )
+    if timeline:
+        lines.append(f"Purchase timeline noted: {timeline}.")
+
+    if employment == "retired":
+        lines.append(
+            "Summarize this complete outlook warmly and clearly without jargon (always calling figures illustrative "
+            "and never guaranteeing approval), and proactively offer to connect a dedicated Cars Twenty Four human "
+            "financing specialist who can assist them personally over the phone."
+        )
+    else:
+        lines.append(
+            "Summarize this complete outlook warmly in 3 to 4 crisp spoken sentences (always calling figures illustrative "
+            "and never guaranteeing approval), then ask if they would like our secure upload link or want to adjust any number."
+        )
     return summary, "\n".join(lines)
 
 
@@ -205,12 +225,21 @@ def make_qualification_node(
                 call["pending_task"] = None
                 call["interrupted_from_stage"] = None
                 call["complete_outlook_offered"] = True
-                notes.append(
-                    "You have the key initial details. Briefly summarise what you have noted, "
-                    "and ask whether they would like an illustrative EMI estimate, their document checklist, "
-                    "or if they want to answer a few quick extra details (like car year, city, and any other running EMIs) "
-                    "for a complete financing outlook."
-                )
+                if get_field_value(customer, "employment_type") == "retired":  # type: ignore[arg-type]
+                    notes.append(
+                        "You have the key initial details for a retired/pensioner customer. "
+                        "Warmly reassure them that Cars Twenty Four welcomes retired applicants, briefly summarise "
+                        "what you noted, and offer three easy choices: get an illustrative EMI & pensioner document list, "
+                        "answer a few gentle extra details for a complete financing outlook, OR speak directly with a "
+                        "dedicated Cars Twenty Four human specialist right away for personal step-by-step help."
+                    )
+                else:
+                    notes.append(
+                        "You have the key initial details. Briefly summarise what you have noted, "
+                        "and ask whether they would like an illustrative EMI estimate, their document checklist, "
+                        "or if they want to answer a few quick extra details (like car year, city, and any other running EMIs) "
+                        "for a complete financing outlook."
+                    )
 
         response = await generator.agenerate(
             system_instruction=system_prompt,
