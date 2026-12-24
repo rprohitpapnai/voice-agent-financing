@@ -224,7 +224,8 @@ def classify_route(
         return "documents", "document_guidance"
 
     if _COMPLETE_OUTLOOK_REQUEST_PATTERN.search(text) or (
-        call.get("complete_outlook_offered")
+        prev_stage == "qualification"
+        and call.get("complete_outlook_offered")
         and not call.get("complete_outlook_mode")
         and _CONSENT_GRANT_PATTERN.search(text)
     ):
@@ -363,6 +364,9 @@ def route_turn_node(state: ConversationState) -> ConversationState:
 
     updated_call["intent"] = intent
     updated_call["stage"] = target_stage
+    # Clear one-turn complete_outlook_offered flag once customer moves to another turn
+    if intent != "start_complete_outlook" and updated_call.get("complete_outlook_offered"):
+        updated_call["complete_outlook_offered"] = False
 
     current_lang = updated_call.get("preferred_language") or "en"
     detected_lang, switched_lang = detect_language_preference(

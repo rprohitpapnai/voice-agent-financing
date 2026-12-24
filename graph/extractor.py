@@ -402,6 +402,9 @@ def _extract_amounts(
             continue
 
         role = _closest_amount_role(norm_text, match.start(), match.end())
+        if pending_task == "collect_existing_emis" and role == "monthly_income_inr":
+            # Never overwrite monthly_income_inr when customer is answering existing EMIs (e.g. "10k per month")
+            continue
         if role is not None:
             results[role] = amount
         elif pending_task == "collect_down_payment" and "down_payment_inr" not in results:
@@ -705,12 +708,16 @@ def extract_turn_updates(
                     break
 
     if pending_task == "collect_co_applicant" or re.search(
-        r"\b(?:co[\s-]*applicant|joint\s+loan|applying\s+solo|solo\s+applicant|with\s+my\s+(?:wife|husband|spouse|father|mother|parents?))\b",
+        r"\b(?:co[\s-]*applicant|joint\s+loan|applying\s+solo|solo\s+applicant|"
+        r"with\s+my\s+(?:wife|husband|spouse|father|mother|parents?|son|daughter|child|brother|sister)|"
+        r"(?:bete|beti|patni|pati)\s+ke\s+saath)\b",
         text,
         re.IGNORECASE,
     ):
         if re.search(
-            r"\b(?:co[\s-]*applicant|joint|with\s+my\s+(?:wife|husband|spouse|father|mother|parents?)|yes|haan)\b",
+            r"\b(?:co[\s-]*applicant|joint|"
+            r"with\s+my\s+(?:wife|husband|spouse|father|mother|parents?|son|daughter|child|brother|sister)|"
+            r"(?:bete|beti|patni|pati)\s+ke\s+saath|yes|haan)\b",
             text,
             re.IGNORECASE,
         ) and not re.search(r"\b(?:no\s+co[\s-]*applicant|solo|alone|myself|akele)\b", text, re.IGNORECASE):
@@ -799,12 +806,15 @@ def next_missing_qualification_field(
     customer: CustomerContext,
     call: CallContext,
 ) -> tuple[str, str] | None:
-    """Select the single most relevant missing field to ask next.
+    """Select the single most relevant missing Stage-1 field to ask next.
 
-    Returns ``(pending_task_id, spoken_question_hint)`` or ``None`` if all core
-    Phase 2 qualification fields have been provided or declined.
+    Stays strictly aligned with ``QuestionEngine`` (3 Stage-1 questions, skips
+    both ``declined_fields`` and ``uncertain_fields``, and never asks bank_name
+    during Stage 1).
     """
-    declined = set(call.get("declined_fields") or [])
+    skipped = set(call.get("declined_fields") or []) | set(
+        call.get("uncertain_fields") or []
+    )
 
     ordered_checks: list[tuple[str, str, str]] = [
         (
@@ -815,34 +825,36 @@ def next_missing_qualification_field(
         (
             "down_payment_inr",
             "collect_down_payment",
-            "Ask what approximate down payment they are planning to make.",
+            "Ask roughly how much upfront down payment they are planning (like 1 lakh, 2 lakh, or zero).",
         ),
         (
             "employment_type",
             "collect_employment_type",
-            "Ask whether they are salaried or self-employed so you can explain relevant document requirements.",
-        ),
-        (
-            "bank_name",
-            "collect_bank_name",
-            "Ask which bank they primarily use if they want help preparing bank statements.",
+            "Ask whether they are salaried, self-employed, or retired receiving a pension so you can share the right documents.",
         ),
     ]
 
     for field_name, task_id, hint in ordered_checks:
-        if field_name not in customer and field_name not in declined:
+        if field_name not in customer and field_name not in skipped:
             return task_id, hint
 
     return None
 
 
 def pending_task_resume_hint(pending_task: str | None) -> str | None:
-    """Return a concise natural-language reminder to resume a paused task."""
+    """Return a concise natural-language reminder to resume any paused Stage 1 or Stage 2 task."""
     hints: dict[str, str] = {
         "collect_vehicle_price": "ask which car or approximate price range they are looking at",
         "collect_down_payment": "ask what approximate down payment they are planning",
-        "collect_employment_type": "ask whether they are salaried or self-employed",
+        "collect_employment_type": "ask whether they are salaried, self-employed, or retired",
         "collect_bank_name": "ask which bank they use for their main account",
         "collect_tenure": "ask what loan tenure they have in mind",
+        "collect_car_year": "ask which manufacturing year model of the car they are looking at",
+        "collect_city": "ask which city they are based in",
+        "collect_exchange_car": "ask if they have an old car to sell or exchange",
+        "collect_monthly_income": "ask optionally about their approximate monthly income or pension",
+        "collect_existing_emis": "ask optionally if they have any other running monthly EMIs",
+        "collect_co_applicant": "ask whether they plan to apply solo or with a family co-applicant",
+        "collect_purchase_timeline": "ask roughly when they plan to buy",
     }
     return hints.get(pending_task or "")
