@@ -494,6 +494,20 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertIn("down_payment_inr", ext_zero)
         self.assertEqual(c_zero["down_payment_inr"]["value"], 0)
 
+    async def test_upload_file_and_hindi_consent_mint_upload_link(self) -> None:
+        wf, _ = self._make_workflow()
+        sid = "session-upload-file-1"
+
+        r1 = await wf.ainvoke_turn(sid, "Can I upload the file now?")
+        self.assertEqual(r1["route"], "documents")
+        self.assertEqual(r1["call"]["intent"], "request_upload_link")
+        self.assertEqual(r1["call"]["pending_task"], "confirm_document_consent")
+
+        r2 = await wf.ainvoke_turn(sid, "Bilkul, bhej do")
+        self.assertEqual(r2["call"]["intent"], "grant_document_consent")
+        self.assertEqual(r2["call"]["consent_status"], "granted")
+        self.assertTrue(r2["call"]["upload_token"])
+
 
 if __name__ == "__main__":
     unittest.main()

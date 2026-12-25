@@ -248,11 +248,11 @@ def make_documents_node(
             call["upload_token"] = upload_session.token
             call["pending_task"] = None
             notes.append(
-                "Thank the customer for confirming their consent. Inform them that their "
-                "approved secure document upload link is now active and ready to use "
-                "(mention they can upload PDF, JPG, or PNG files, never passwords or OTPs). "
-                "Let them know they can tell you right after uploading so you can confirm "
-                "receipt and validation status."
+                "Thank the customer for confirming their consent. Tell them clearly that their "
+                "secure upload link is now active and the green 'Open PDF Upload Portal' button "
+                "has appeared at the top of their screen (they can upload PDF, JPG, or PNG files, "
+                "never passwords or OTPs). Let them know they can tell you right after uploading "
+                "so you can confirm receipt and validation status."
             )
             response = await generator.agenerate(
                 system_instruction=system_prompt,

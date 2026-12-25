@@ -18,8 +18,9 @@ from services.scope_guard import is_out_of_scope
 from services.tone_analyzer import analyze_tone
 
 _CONSENT_GRANT_PATTERN = re.compile(
-    r"\b(?:yes|yeah|yep|sure|okay|ok|i\s+consent|i\s+agree|go\s+ahead|"
-    r"please\s+proceed|proceed|agreed|haan|ji\s+haan)\b",
+    r"(?:\b(?:yes|yeah|yep|sure|okay|ok|i\s+consent|i\s+agree|go\s+ahead|"
+    r"please\s+proceed|proceed|agreed|haan|han|ji\s+haan|ji\s+han|bilkul|theek\s+hai|kar\s+do|bhej\s+do)\b|"
+    r"हाँ|हां|जी\s*हाँ|बिल्कुल|ठीक\s*है)",
     re.IGNORECASE,
 )
 
@@ -37,10 +38,14 @@ _CONSENT_REVOKE_PATTERN = re.compile(
 )
 
 _UPLOAD_LINK_REQUEST_PATTERN = re.compile(
-    r"\b(?:upload\s+link|send\s+(?:the\s+|me\s+(?:the\s+|an?\s+)?)?upload\s+link|"
+    r"(?:\b(?:upload\s+link|link\s+(?:to|for)\s+upload|"
+    r"(?:send|share|give)\s+(?:me\s+)?(?:the\s+|an?\s+)?(?:upload\s+|pdf\s+)?link|"
     r"ready\s+to\s+(?:upload|submit)|want\s+to\s+(?:upload|submit)|"
-    r"how\s+(?:do\s+i|to|can\s+i)\s+(?:upload|submit)|submit\s+(?:my\s+)?documents?|"
-    r"upload\s+(?:my\s+)?documents?)\b",
+    r"(?:can\s+i|where\s+(?:do\s+i|can\s+i|to)|how\s+(?:do\s+i|to|can\s+i))\s+(?:upload|submit)|"
+    r"(?:upload|submit)\s+(?:my\s+|the\s+|a\s+)?(?:documents?|docs?|files?|pdfs?|bank\s+statement|statement|pan|aadhaar|passbook)|"
+    r"(?:file|pdf|document|statement)\s+upload\s+(?:karna|karni|kar\s+do|karu|karoon)|"
+    r"upload\s+(?:karna|karni|kar\s+sakta|kar\s+sakti)|link\s+(?:bhejo|bhej\s+do|do))\b|"
+    r"अपलोड|लिंक\s*भेजो)",
     re.IGNORECASE,
 )
 
