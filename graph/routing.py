@@ -38,14 +38,15 @@ _CONSENT_REVOKE_PATTERN = re.compile(
 )
 
 _UPLOAD_LINK_REQUEST_PATTERN = re.compile(
-    r"(?:\b(?:upload\s+link|link\s+(?:to|for)\s+upload|"
-    r"(?:send|share|give)\s+(?:me\s+)?(?:the\s+|an?\s+)?(?:upload\s+|pdf\s+)?link|"
+    r"(?:\b(?:upload\s+link|upload\s+portal|pdf\s+link|link\s+(?:to|for)\s+upload|"
+    r"(?:send|share|give|get|show|open|provide|need|want)\s+(?:me\s+)?(?:the\s+|an?\s+)?(?:upload\s+|pdf\s+|document\s+)?link|"
+    r"where\s+(?:is|'s)\s+(?:the\s+|my\s+)?(?:upload\s+|pdf\s+)?link|"
     r"ready\s+to\s+(?:upload|submit)|want\s+to\s+(?:upload|submit)|"
     r"(?:can\s+i|where\s+(?:do\s+i|can\s+i|to)|how\s+(?:do\s+i|to|can\s+i))\s+(?:upload|submit)|"
     r"(?:upload|submit)\s+(?:my\s+|the\s+|a\s+)?(?:documents?|docs?|files?|pdfs?|bank\s+statement|statement|pan|aadhaar|passbook)|"
     r"(?:file|pdf|document|statement)\s+upload\s+(?:karna|karni|kar\s+do|karu|karoon)|"
-    r"upload\s+(?:karna|karni|kar\s+sakta|kar\s+sakti)|link\s+(?:bhejo|bhej\s+do|do))\b|"
-    r"अपलोड|लिंक\s*भेजो)",
+    r"upload\s+(?:karna|karni|kar\s+sakta|kar\s+sakti)|link\s+(?:bhejo|bhej\s+do|do|dikhao|chahiye))\b|"
+    r"अपलोड|लिंक\s*(?:भेजो|दो|दिखाओ|चाहिए))",
     re.IGNORECASE,
 )
 
@@ -177,6 +178,15 @@ def classify_route(
             return "documents", "decline_document_consent"
         if _CONSENT_GRANT_PATTERN.search(text):
             return "documents", "grant_document_consent"
+
+    # Phase 5: answering what document the upload link is for
+    if prev_pending_task == "clarify_upload_doc_type":
+        if _DOCUMENT_INTENT_PATTERN.search(text) or re.search(
+            r"\b(?:files?|all|upload|documents?|docs?|pdfs?|ppo|pension)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return "documents", "request_upload_link"
 
     # Phase 5: upload receipt / validation status check
     if _UPLOAD_STATUS_CHECK_PATTERN.search(text):

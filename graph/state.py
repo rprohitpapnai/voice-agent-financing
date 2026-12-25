@@ -105,6 +105,7 @@ class CallContext(TypedDict, total=False):
     consent_status: str | None
     upload_link_url: str | None
     upload_token: str | None
+    requested_upload_docs: list[str]
     document_refs: dict[str, str]
     customer_tone: str
     tone_confidence: float

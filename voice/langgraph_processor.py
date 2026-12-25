@@ -122,7 +122,7 @@ class LangGraphLLMProcessor(FrameProcessor):
 
     async def _run_turn(self, user_text: str) -> None:
         started_at = time.monotonic()
-        await self.push_frame(LLMFullResponseStartFrame())
+        emitted_start = False
         try:
             result = await self._workflow.ainvoke_turn(self._session_id, user_text)
             response_text = (result.get("assistant_response") or "").strip()
@@ -153,6 +153,10 @@ class LangGraphLLMProcessor(FrameProcessor):
                 logger.info(f"[SecureUploadLink] Open in browser: {upload_url}")
 
             if response_text:
+                # Only open a TTS/LLM response context once we have non-empty text
+                # so Cartesia never receives an empty flush ("No valid transcripts passed").
+                await self.push_frame(LLMFullResponseStartFrame())
+                emitted_start = True
                 text_frame = LLMTextFrame(text=response_text)
                 text_frame.includes_inter_frame_spaces = True
                 await self.push_frame(text_frame)
@@ -163,5 +167,6 @@ class LangGraphLLMProcessor(FrameProcessor):
             logger.error(f"{self}: Error invoking LangGraph workflow: {exc}")
             await self.push_error(error_msg=f"LangGraph turn failed: {exc}", exception=exc)
         finally:
-            await self.push_frame(LLMFullResponseEndFrame())
+            if emitted_start:
+                await self.push_frame(LLMFullResponseEndFrame())
             self._inflight_task = None

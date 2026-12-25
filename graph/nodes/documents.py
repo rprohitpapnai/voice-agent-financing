@@ -26,6 +26,45 @@ _PASSBOOK_FOCUS_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SPECIFIC_DOC_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("pan_card", "PAN card", re.compile(r"\b(?:pan(?:\s+card)?)\b", re.IGNORECASE)),
+    (
+        "address_proof",
+        "Aadhaar or address proof",
+        re.compile(r"\b(?:aadhaar|aadhar|address\s+proof|passport|driving\s+licen[cs]e|voter\s+id)\b", re.IGNORECASE),
+    ),
+    (
+        "income_proof",
+        "income proof (salary slips, ITR, or pension PPO)",
+        re.compile(r"\b(?:salary\s+slips?|pay\s*slips?|itr|income\s+tax|income\s+proof|pension|ppo)\b", re.IGNORECASE),
+    ),
+    (
+        "bank_statement",
+        "bank statement",
+        re.compile(r"\b(?:bank\s+statement|account\s+statement|statement|passbook)\b", re.IGNORECASE),
+    ),
+)
+
+_GENERAL_UPLOAD_PURPOSE_RE = re.compile(
+    r"\b(?:files?|documents?|docs?|pdfs?|kyc|all\s+(?:of\s+them|docs?|documents?)|upload\s+(?:my\s+|the\s+|a\s+)?(?:files?|documents?|docs?|pdfs?))\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_upload_purpose(text: str) -> tuple[list[str], list[str], bool]:
+    """Return ``(doc_ids, doc_labels, purpose_clear)`` from the user's link request."""
+    doc_ids: list[str] = []
+    doc_labels: list[str] = []
+    for doc_id, label, pattern in _SPECIFIC_DOC_PATTERNS:
+        if pattern.search(text or ""):
+            doc_ids.append(doc_id)
+            doc_labels.append(label)
+    if doc_ids:
+        return doc_ids, doc_labels, True
+    if _GENERAL_UPLOAD_PURPOSE_RE.search(text or ""):
+        return [], [], True
+    return [], [], False
+
 
 def _sync_uploads_into_checklist(
     *,
@@ -228,15 +267,21 @@ def make_documents_node(
 
         # === PHASE 5B: Explicit consent granted -> issue secure upload link ===
         if intent == "grant_document_consent":
+            requested_docs = list(call.get("requested_upload_docs") or [])
             scope = (
-                [i["doc_id"] for i in active_checklist["items"]]
-                if active_checklist
-                else ["financing_documents"]
+                requested_docs
+                if requested_docs
+                else (
+                    [i["doc_id"] for i in active_checklist["items"]]
+                    if active_checklist
+                    else ["financing_documents"]
+                )
             )
             consent_service.grant_consent(session_id=session_id, scope=scope)
             upload_session, upload_url = upload_service.create_upload_session(
                 session_id=session_id,
                 checklist=active_checklist,
+                requested_doc_ids=requested_docs or None,
             )
             active_checklist = _mark_checklist_upload_pending(
                 active_checklist, checklist_engine
@@ -288,12 +333,36 @@ def make_documents_node(
                 "messages": [{"role": "assistant", "content": response}],
             }
 
-        # === PHASE 5D: Request secure upload link (enforce consent first!) ===
+        # === PHASE 5D: Request secure upload link (clarify purpose first, then consent!) ===
         if intent == "request_upload_link":
+            doc_ids, doc_labels, purpose_clear = _extract_upload_purpose(user_text)
+
+            # If the user just said "get me the link" without saying what it's for, ask first!
+            if not purpose_clear and pending_task != "clarify_upload_doc_type":
+                call["pending_task"] = "clarify_upload_doc_type"
+                notes.append(
+                    "The customer asked for a link, but hasn't said which document they want to upload yet. "
+                    "Politely ask ONE short question: what are they asking the link for — for example, "
+                    "to upload their PAN card, Aadhaar, salary slips, or bank statement?"
+                )
+                response = await generator.agenerate(
+                    system_instruction=system_prompt,
+                    state=state,
+                    node_instruction="\n".join(notes),
+                )
+                call["last_question_asked"] = response
+                return {
+                    "call": call,
+                    "assistant_response": response,
+                    "messages": [{"role": "assistant", "content": response}],
+                }
+
+            call["requested_upload_docs"] = doc_ids
             if consent_service.has_active_consent(session_id):
                 upload_session, upload_url = upload_service.create_upload_session(
                     session_id=session_id,
                     checklist=active_checklist,
+                    requested_doc_ids=doc_ids or None,
                 )
                 active_checklist = _mark_checklist_upload_pending(
                     active_checklist, checklist_engine
@@ -304,29 +373,38 @@ def make_documents_node(
                 call["upload_link_url"] = upload_url
                 call["upload_token"] = upload_session.token
                 call["pending_task"] = None
+                doc_phrase = ", ".join(doc_labels) if doc_labels else "your financing documents"
                 notes.append(
-                    "Confirm that their approved secure upload link is active and ready. "
-                    "Remind them to upload clear PDF, JPG, or PNG files and let you know once "
-                    "they've submitted so you can check receipt and validation status."
+                    f"Confirm that their secure upload link for {doc_phrase} is now active and the "
+                    "green 'Open PDF Upload Portal' button has appeared at the top of their screen. "
+                    "Remind them to upload clear PDF, JPG, or PNG files and let you know once submitted."
                 )
             else:
                 scope = (
-                    [i["doc_id"] for i in active_checklist["items"]]
-                    if active_checklist
-                    else ["financing_documents"]
+                    doc_ids
+                    if doc_ids
+                    else (
+                        [i["doc_id"] for i in active_checklist["items"]]
+                        if active_checklist
+                        else ["financing_documents"]
+                    )
                 )
                 consent_service.request_consent(session_id=session_id, scope=scope)
                 call["consent_status"] = "requested"
                 call["pending_task"] = "confirm_document_consent"
                 scope_desc = (
-                    ", ".join(i["name"] for i in active_checklist["items"] if i["required"])
-                    if active_checklist
-                    else "your identity, address, income, and bank statement documents"
+                    ", ".join(doc_labels)
+                    if doc_labels
+                    else (
+                        ", ".join(i["name"] for i in active_checklist["items"] if i["required"])
+                        if active_checklist
+                        else "your identity, address, income, and bank statement documents"
+                    )
                 )
                 notes.append(
-                    "Before generating a secure upload link, obtain explicit informed consent. "
+                    "Before generating the secure upload link, obtain explicit informed consent. "
                     f"Briefly explain that we will collect and validate {scope_desc} only for "
-                    "car-financing review with the selected lender, and ask ONE clear question: "
+                    "Cars Twenty Four car-financing review, and ask ONE clear question: "
                     "do they give consent to create the secure upload link?"
                 )
             response = await generator.agenerate(

@@ -157,6 +157,9 @@ def build_pipeline_worker(
         async def on_client_connected(t: BaseTransport, client):
             logger.info("Client connected — sending CARS24 greeting")
             if langgraph_processor is not None:
+                langgraph_processor.workflow.upload_service.mark_call_started(
+                    langgraph_processor.session_id
+                )
                 await langgraph_processor.seed_greeting(settings.greeting_text)
             await worker.queue_frames(
                 [TTSSpeakFrame(text=settings.greeting_text, append_to_context=True)]

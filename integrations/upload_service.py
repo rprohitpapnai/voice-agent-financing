@@ -89,6 +89,11 @@ class SecureUploadService:
         self._sessions_by_token: dict[str, UploadSession] = {}
         self._tokens_by_session: dict[str, list[str]] = {}
         self._records_by_session: dict[str, dict[str, UploadedDocumentRecord]] = {}
+        self._active_call_session_id: str | None = None
+
+    def mark_call_started(self, session_id: str) -> None:
+        """Bind /upload/latest to the newly connected live call so stale links never show."""
+        self._active_call_session_id = session_id
 
     @property
     def consent_service(self) -> ConsentAuditService:
@@ -105,6 +110,7 @@ class SecureUploadService:
         *,
         session_id: str,
         checklist: GeneratedChecklist | None = None,
+        requested_doc_ids: list[str] | None = None,
         ttl_minutes: int = DEFAULT_UPLOAD_TTL_MINUTES,
     ) -> tuple[UploadSession, str]:
         """Mint a tokenised secure upload link after verifying explicit consent.
@@ -119,8 +125,10 @@ class SecureUploadService:
 
         # Reuse an existing active non-expired token for the same session if checklist matches
         existing_tokens = self._tokens_by_session.get(session_id) or []
-        allowed_docs = self._build_allowed_docs(checklist)
-        lender_name = checklist["lender_name"] if checklist else "CARS24 Financing Partner"
+        allowed_docs = self._build_allowed_docs(
+            checklist, requested_doc_ids=requested_doc_ids
+        )
+        lender_name = checklist["lender_name"] if checklist else "Cars Twenty Four Financing"
         customer_category = checklist["customer_category"] if checklist else "general"
 
         for existing_token in reversed(existing_tokens):
@@ -162,9 +170,13 @@ class SecureUploadService:
         return upload_session, url
 
     @staticmethod
-    def _build_allowed_docs(checklist: GeneratedChecklist | None) -> list[dict[str, Any]]:
+    def _build_allowed_docs(
+        checklist: GeneratedChecklist | None,
+        *,
+        requested_doc_ids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
         if checklist and checklist.get("items"):
-            return [
+            items = [
                 {
                     "doc_id": item["doc_id"],
                     "name": item["name"],
@@ -174,45 +186,77 @@ class SecureUploadService:
                 }
                 for item in checklist["items"]
             ]
-        # Safe default slots if the customer hasn't locked in a specific lender yet
-        return [
-            {
-                "doc_id": "pan_card",
-                "name": "PAN Card",
-                "category": "identity",
-                "required": True,
-                "period_note": "Clear copy",
-            },
-            {
-                "doc_id": "address_proof",
-                "name": "Address Proof (Aadhaar / Passport / DL)",
-                "category": "address",
-                "required": True,
-                "period_note": "Valid KYC document",
-            },
-            {
-                "doc_id": "income_proof",
-                "name": "Income Proof (Salary Slips or ITR)",
-                "category": "income",
-                "required": True,
-                "period_note": "As requested by lender",
-            },
-            {
-                "doc_id": "bank_statement",
-                "name": "Bank Statement PDF",
-                "category": "banking",
-                "required": True,
-                "period_note": "Date range requested by lender",
-            },
-        ]
+        else:
+            # Safe default slots if the customer hasn't locked in a specific lender yet
+            items = [
+                {
+                    "doc_id": "pan_card",
+                    "name": "PAN Card",
+                    "category": "identity",
+                    "required": True,
+                    "period_note": "Clear copy",
+                },
+                {
+                    "doc_id": "address_proof",
+                    "name": "Address Proof (Aadhaar / Passport / DL)",
+                    "category": "address",
+                    "required": True,
+                    "period_note": "Valid KYC document",
+                },
+                {
+                    "doc_id": "income_proof",
+                    "name": "Income Proof (Salary Slips, ITR, or Pension PPO)",
+                    "category": "income",
+                    "required": True,
+                    "period_note": "Latest months / year",
+                },
+                {
+                    "doc_id": "bank_statement",
+                    "name": "Bank Statement PDF",
+                    "category": "banking",
+                    "required": True,
+                    "period_note": "Last 3 to 6 months",
+                },
+            ]
+
+        if not requested_doc_ids:
+            return items
+
+        requested_set = set(requested_doc_ids)
+
+        def _matches_requested(doc: dict[str, Any]) -> bool:
+            doc_id = doc["doc_id"]
+            if doc_id in requested_set:
+                return True
+            if "bank_statement" in requested_set and doc.get("category") == "banking":
+                return True
+            if "income_proof" in requested_set and doc.get("category") == "income":
+                return True
+            if "address_proof" in requested_set and doc.get("category") == "address":
+                return True
+            if "pan_card" in requested_set and doc.get("category") == "identity":
+                return True
+            return False
+
+        matched = [d for d in items if _matches_requested(d)]
+        return matched if matched else items
 
     def get_upload_session(self, token: str) -> UploadSession | None:
         """Look up an upload session by token."""
         return self._sessions_by_token.get(token)
 
     def get_latest_active_session(self) -> UploadSession | None:
-        """Return the most recently created active, non-expired, consented upload session."""
+        """Return the latest active, non-expired, consented upload session.
+
+        When a live voice call is active (via ``mark_call_started``), restricts
+        results strictly to that call so prior sessions' links are never shown.
+        """
         for sess in reversed(list(self._sessions_by_token.values())):
+            if (
+                self._active_call_session_id is not None
+                and sess.session_id != self._active_call_session_id
+            ):
+                continue
             if (
                 sess.active
                 and not sess.is_expired()

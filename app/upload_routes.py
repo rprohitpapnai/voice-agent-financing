@@ -199,7 +199,6 @@ def create_upload_router(
   </div>
   <script>
     let currentUploadUrl = null;
-    let initialToken = undefined;
     const uploadBtn = document.getElementById('uploadBtn');
     const copyBtn = document.getElementById('copyBtn');
     const statusStrip = document.getElementById('statusStrip');
@@ -218,12 +217,7 @@ def create_upload_router(
         const res = await fetch('/upload/latest', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        if (initialToken === undefined) {
-          // Ignore any stale upload link from a prior call; only reveal once requested in this call
-          initialToken = (data.active && data.token) ? data.token : null;
-          return;
-        }
-        if (data.active && data.upload_url && data.token !== initialToken) {
+        if (data.active && data.upload_url) {
           currentUploadUrl = data.upload_url;
           uploadBtn.href = data.upload_url;
           uploadBtn.style.display = 'inline-flex';

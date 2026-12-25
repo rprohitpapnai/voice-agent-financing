@@ -497,16 +497,39 @@ class TestLangGraphWorkflow(unittest.IsolatedAsyncioTestCase):
     async def test_upload_file_and_hindi_consent_mint_upload_link(self) -> None:
         wf, _ = self._make_workflow()
         sid = "session-upload-file-1"
+        wf.upload_service.mark_call_started(sid)
+        self.assertIsNone(wf.upload_service.get_latest_active_session())
 
-        r1 = await wf.ainvoke_turn(sid, "Can I upload the file now?")
+        # 1. Vague "Get me the link" -> first asks what document the link is for
+        r1 = await wf.ainvoke_turn(sid, "Get me the link")
         self.assertEqual(r1["route"], "documents")
         self.assertEqual(r1["call"]["intent"], "request_upload_link")
-        self.assertEqual(r1["call"]["pending_task"], "confirm_document_consent")
+        self.assertEqual(r1["call"]["pending_task"], "clarify_upload_doc_type")
+        self.assertIsNone(wf.upload_service.get_latest_active_session())
 
-        r2 = await wf.ainvoke_turn(sid, "Bilkul, bhej do")
-        self.assertEqual(r2["call"]["intent"], "grant_document_consent")
-        self.assertEqual(r2["call"]["consent_status"], "granted")
-        self.assertTrue(r2["call"]["upload_token"])
+        # 2. User clarifies "PAN and bank statement" -> asks for explicit consent
+        r2 = await wf.ainvoke_turn(sid, "To upload my PAN card and bank statement")
+        self.assertEqual(r2["call"]["intent"], "request_upload_link")
+        self.assertEqual(r2["call"]["pending_task"], "confirm_document_consent")
+        self.assertEqual(r2["call"]["requested_upload_docs"], ["pan_card", "bank_statement"])
+
+        # 3. User grants consent in Hindi -> mints tailored upload link with ONLY PAN & bank statement
+        r3 = await wf.ainvoke_turn(sid, "Bilkul, bhej do")
+        self.assertEqual(r3["call"]["intent"], "grant_document_consent")
+        self.assertEqual(r3["call"]["consent_status"], "granted")
+        self.assertTrue(r3["call"]["upload_token"])
+        active = wf.upload_service.get_latest_active_session()
+        self.assertIsNotNone(active)
+        assert active is not None
+        self.assertEqual(active.token, r3["call"]["upload_token"])
+        self.assertEqual(
+            [d["doc_id"] for d in active.allowed_docs],
+            ["pan_card", "bank_statement"],
+        )
+
+        # New call connecting hides prior call's upload link automatically
+        wf.upload_service.mark_call_started("session-next-caller")
+        self.assertIsNone(wf.upload_service.get_latest_active_session())
 
 
 if __name__ == "__main__":
